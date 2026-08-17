@@ -1157,9 +1157,8 @@ def md_parecer_recomendacao(a,vered):
         f"- Longo prazo (MDI): {'✅ COMPRAR via MDI' if vered=='COMPRA AGRESSIVA' else '🟡 MONTAR POSIÇÃO' if vered=='COMPRA FRACIONADA' else '❌ EVITAR novas compras'}",
         f"- Trader: {'✅ VIÉS COMPRADOR' if a['sma200_1h'] and p>=a['sma200_1h'] else '❌ SEM LONG AGORA'} (entrada {m}{a['p_sup']:.2f} | stop {m}{a['p_stop']:.2f} | alvo {m}{a['p_alvo']:.2f})"]
     return "\n".join([x for x in L if x!=""])
-
 try:
-    from ml_engine import TradingML
+    from motor_ml import ClassificadorDeMercado
     HAS_ML=True
 except Exception:
     HAS_ML=False
