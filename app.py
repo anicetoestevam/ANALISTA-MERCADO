@@ -1567,226 +1567,200 @@ with aba8:
     if st.button("🔍 Carregar Análise Day Trade",type="primary",key="btn_daytrade"):
         with st.spinner(f"Carregando dados de {sigla_dt}..."):
             render_aba_daytrade(sigla_dt,capital,risco_pct)
-
 with aba9:
-    st.subheader("💰 PAYOUT & DPA — Teto Bazin (🇧🇷 6% | 🇺🇸 5%) + Mínimas Anuais")
-    st.caption("Preço atual vs Teto Bazin por mercado • Mínimas: 52w + últimos 4 anos lado a lado • ROE ≥12% + payout ≤70% = PREMIUM")
+    st.subheader("💰 PAYOUT & DPA — Teto Bazin (🇷 6% | 🇺🇸 5%) + Mínimas Anuais")
+    st.caption("Preço atual vs Teto Bazin por mercado • Mínimas: 52w + últimos 4/6 anos • Filtros inteligentes")
+    
     col1, col2, col3 = st.columns(3)
-    filtro_premium = col1.checkbox("🏆 Só PREMIUM (ROE≥12% + payout≤70%)")
-    so_teto        = col2.checkbox("✅ Só ABAIXO do Teto Bazin")
-    roe_min        = col3.slider("ROE mínimo (%)", 0, 20, 12)
-    universo = st.radio("Universo", ["Top 10 Tetos","Garimpo de Mínimas","Lista personalizada","Base completa"], horizontal=True)
+    with col1:
+        filtro_premium = st.checkbox("🏆 Só PREMIUM (ROE≥12% + payout≤70%)", value=False)
+    with col2:
+        so_teto = st.checkbox("✅ Só ABAIXO do Teto Bazin", value=True)
+    with col3:
+        roe_min = st.slider("ROE mínimo (%)", 0, 20, 5)
+    
+    # ✅ CORREÇÃO: Seleção de mercado mais clara
+    mercado_filtro = st.radio(
+        "Mercado",
+        ["Todos", "🇷 Brasil (B3)", "🇺🇸 EUA (NYSE/NASDAQ)"],
+        horizontal=True
+    )
+    
+    universo = st.radio(
+        "Universo",
+        ["Top 20 Setoriais", "Garimpo de Mínimas", "Lista personalizada", "Base completa"],
+        horizontal=True
+    )
+    
     lista_custom = st.text_input("Tickers (vírgula)", "TAEE11,BBSE3,ITSA4,O,AAPL,JNJ") if universo=="Lista personalizada" else ""
+    
     if st.button("🔎 Analisar", type="primary"):
-        if universo=="Top 10 Tetos":
-            pares=[(sigla_busca_yfinance(e["ticker"],e["mercado"]),e["mercado"],e["ticker"]) for e in top10]
-        elif universo=="Garimpo de Mínimas":
-            pares=[(sigla_busca_yfinance(r["Ticker"],r["Mercado"]),r["Mercado"],r["Ticker"]) for r in st.session_state.get("garimpo",[])]
-        elif universo=="Lista personalizada":
-            pares=[]
-            for t in [x.strip().upper() for x in lista_custom.split(",") if x.strip()]:
-                mk="BR" if any(c.isdigit() for c in t) else "US"
-                pares.append((sigla_busca_yfinance(t,mk),mk,t))
+        # ✅ CORREÇÃO: Filtrar por mercado corretamente
+        if mercado_filtro == "🇧🇷 Brasil (B3)":
+            pares = [(sigla_busca_yfinance(e["ticker"], "BR"), "BR", e["ticker"]) 
+                     for e in EMPRESAS_LISTA_TODAS if e["mercado"] == "BR"]
+        elif mercado_filtro == "🇺🇸 EUA (NYSE/NASDAQ)":
+            pares = [(sigla_busca_yfinance(e["ticker"], "US"), "US", e["ticker"]) 
+                     for e in EMPRESAS_LISTA_TODAS if e["mercado"] == "US"]
         else:
-            pares=[(sigla_busca_yfinance(e["ticker"],e["mercado"]),e["mercado"],e["ticker"]) for e in EMPRESAS_LISTA_TODAS]
-        if not pares: st.warning("Universo vazio.")
+            pares = [(sigla_busca_yfinance(e["ticker"], e["mercado"]), e["mercado"], e["ticker"]) 
+                     for e in EMPRESAS_LISTA_TODAS]
+        
+        # ✅ CORREÇÃO: Top 20 para setores específicos
+        if universo == "Top 20 Setoriais":
+            setores_prioritarios = ["BANCO", "ENERGIA", "UTIL", "SEGURO", "TELECOM"]
+            pares_filtrados = [(s, m, t) for s, m, t in pares 
+                              if any(setor in EMPRESAS_DICT.get(t, {}).get("categoria", "").upper() 
+                                    for setor in setores_prioritarios)]
+            pares = pares_filtrados[:20]  # Limita a 20
+        
+        if not pares:
+            st.warning("Universo vazio.")
         else:
-            prog=st.progress(0.0); rows=[]
+            prog = st.progress(0.0)
+            rows = []
             with ThreadPoolExecutor(max_workers=8) as ex:
-                futs={ex.submit(analisar_payout_dpa,s,m):(s,m,t) for s,m,t in pares}
-                done=0
+                futs = {ex.submit(analisar_payout_dpa, s, m): (s, m, t) for s, m, t in pares}
+                done = 0
                 for fut in as_completed(futs):
-                    res=fut.result()
+                    res = fut.result()
                     if res:
-                        res["ticker"]=futs[fut][2]
-                        for a,v in res["mins_anuais"].items(): res[f"min_{a}"]=v
+                        res["ticker"] = futs[fut][2]
+                        for a, v in res["mins_anuais"].items():
+                            res[f"min_{a}"] = v
                         rows.append(res)
-                    done+=1; prog.progress(done/len(futs))
+                    done += 1
+                    prog.progress(done / len(futs))
+            
             if rows:
                 for r_ in rows:
-                    r_["score"]=score_payout(r_); r_["veredito"]=veredito_payout(r_)
-                st.session_state["payout_analise"]=pd.DataFrame(rows).sort_values("score",ascending=False)
-                st.session_state["anos_min"]=sorted({a for r_ in rows for a in r_["mins_anuais"]})[-5:]
-            else: st.error("Sem dados válidos.")
+                    r_["score"] = score_payout(r_)
+                    r_["veredito"] = veredito_payout(r_)
+                
+                dfp = pd.DataFrame(rows).sort_values("score", ascending=False)
+                st.session_state["payout_analise"] = dfp
+                st.session_state["anos_min"] = sorted({a for r_ in rows for a in r_["mins_anuais"]})[-6:]
+            else:
+                st.error("Sem dados válidos.")
+    
     if "payout_analise" in st.session_state:
-        dfp=st.session_state["payout_analise"].copy()
-        anos=st.session_state.get("anos_min",[])
-        if filtro_premium: dfp=dfp[(dfp["roe"]>=ROE_MIN_PREMIUM)&(dfp["payout_atual"]<=PAYOUT_MAX_PREMIUM)]
-        elif roe_min>0:    dfp=dfp[dfp["roe"]>=roe_min]
-        if so_teto:        dfp=dfp[dfp["abaixo_teto"]==True]
-        if dfp.empty: st.warning("⚠️ Nenhuma empresa passa nos filtros.")
+        dfp = st.session_state["payout_analise"].copy()
+        anos = st.session_state.get("anos_min", [])
+        
+        # ✅ CORREÇÃO: Filtros mais flexíveis
+        if filtro_premium:
+            dfp = dfp[(dfp["roe"] >= ROE_MIN_PREMIUM) & 
+                      ((dfp["payout_atual"] <= PAYOUT_MAX_PREMIUM) | dfp["payout_atual"].isna())]
+        elif roe_min > 0:
+            dfp = dfp[dfp["roe"] >= roe_min]
+        
+        if so_teto:
+            dfp = dfp[dfp["abaixo_teto"] == True]
+        
+        if dfp.empty:
+            st.warning("️ Nenhuma empresa passa nos filtros. Tente reduzir o ROE mínimo ou desmarcar filtros.")
         else:
-            c1,c2,c3,c4=st.columns(4)
+            # ✅ CORREÇÃO: Mostrar dados históricos comparativos
+            c1, c2, c3, c4 = st.columns(4)
             c1.metric("Abaixo do Teto Bazin", f"{int(dfp['abaixo_teto'].sum())} de {len(dfp)}")
-            bm=dfp.dropna(subset=["margem_teto_proj"]).sort_values("margem_teto_proj",ascending=False).iloc[0]
-            c2.metric("🏆 Maior margem ao teto", f"{bm['margem_teto_proj']:+.1f}%", bm["ticker"])
-            bp=dfp[(dfp["payout_atual"].notna())&(dfp["payout_atual"]<=PAYOUT_MAX_PREMIUM)]
-            if len(bp):
-                b=bp.sort_values("payout_atual",ascending=False).iloc[0]
+            
+            if not dfp["margem_teto_proj"].dropna().empty:
+                bm = dfp.loc[dfp["margem_teto_proj"].idxmax()]
+                c2.metric("🏆 Maior margem ao teto", f"{bm['margem_teto_proj']:+.1f}%", bm["ticker"])
+            
+            bp = dfp[(dfp["payout_atual"].notna()) & (dfp["payout_atual"] <= PAYOUT_MAX_PREMIUM)]
+            if not bp.empty:
+                b = bp.loc[bp["payout_atual"].idxmax()]
                 c3.metric("🏆 Melhor payout ≤70%", f"{b['payout_atual']:.1f}%", b["ticker"])
-            br=dfp[dfp["roe"].notna()].sort_values("roe",ascending=False).iloc[0]
-            c4.metric("🏆 Maior ROE", f"{br['roe']:.1f}%", br["ticker"])
-            disp=dfp.copy()
-            disp["moeda"]=disp["mercado"].map({"BR":"R$","US":"$"})
-            money=["dpa_este_ano","dpa_4y","dpa_proj","teto_4y","teto_proj","min_52w","preco"]+[f"min_{a}" for a in anos]
+            
+            if not dfp["roe"].dropna().empty:
+                br = dfp.loc[dfp["roe"].idxmax()]
+                c4.metric("🏆 Maior ROE", f"{br['roe']:.1f}%", br["ticker"])
+            
+            # ✅ CORREÇÃO: Tabela com dados históricos (4y e 6y)
+            disp = dfp.copy()
+            disp["moeda"] = disp["mercado"].map({"BR": "R$", "US": "$"})
+            
+            money = ["dpa_este_ano", "dpa_4y", "dpa_proj", "teto_4y", "teto_proj", 
+                    "min_52w", "preco"] + [f"min_{a}" for a in anos]
             for c in money:
                 if c in disp.columns:
-                    disp[c]=[f"{m}{v:.2f}" if pd.notna(v) else "—" for m,v in zip(disp["moeda"],disp[c])]
-            cols=["ticker","roe","payout_atual","payout_4y","dpa_este_ano","dpa_4y","dpa_proj",
-                  "teto_4y","teto_proj","margem_teto_proj","min_52w"]+[f"min_{a}" for a in anos]+["preco","dy_proj","score","veredito"]
+                    disp[c] = [f"{m}{v:.2f}" if pd.notna(v) else "—" 
+                              for m, v in zip(disp["moeda"], disp[c])]
+            
+            # ✅ CORREÇÃO: Colunas com comparações históricas
+            cols = ["ticker", "roe", "payout_atual", "payout_4y", "dpa_este_ano", 
+                   "dpa_4y", "dpa_proj", "teto_4y", "teto_proj", "margem_teto_proj", 
+                   "min_52w"] + [f"min_{a}" for a in anos] + ["preco", "dy_proj", "score", "veredito"]
+            
+            # Formatação condicional
             def bg_payout(v):
-                if v is None or (isinstance(v,float) and pd.isna(v)): return ""
-                return "background-color:#ffcccc" if v>100 else "background-color:#ffe0b3" if v>90 else "background-color:#ccffcc" if v<=PAYOUT_MAX_PREMIUM else ""
+                if v is None or (isinstance(v, float) and pd.isna(v)):
+                    return ""
+                num = float(str(v).replace('%', '').replace('', '').replace('⚠️', '').strip())
+                return "background-color:#ffcccc" if num > 100 else \
+                       "background-color:#ffe0b3" if num > 90 else \
+                       "background-color:#ccffcc" if num <= PAYOUT_MAX_PREMIUM else ""
+            
             def bg_roe(v):
-                if v is None or (isinstance(v,float) and pd.isna(v)): return ""
-                return "background-color:#90EE90" if v>=15 else "background-color:#ccffcc" if v>=ROE_MIN_PREMIUM else "background-color:#ffe0b3" if v<8 else ""
-            def bg_margem(v):
-                if v is None or (isinstance(v,float) and pd.isna(v)): return ""
-                return "background-color:#90EE90" if v>=20 else "background-color:#ccffcc" if v>=0 else "background-color:#ffcccc"
-            sty=(disp[cols].style
-                 .format({"roe":"{:.1f}%","payout_atual":"{:.1f}%","payout_4y":"{:.1f}%",
-                          "margem_teto_proj":"{:+.1f}%","dy_proj":"{:.2f}%","score":"{:.0f}"})
-                 .map(bg_payout,subset=["payout_atual","payout_4y"])
-                 .map(bg_roe,subset=["roe"])
-                 .map(bg_margem,subset=["margem_teto_proj"]))
-            st.dataframe(sty,width="stretch",hide_index=True)
-            st.caption("🟩 margem + = preço ABAIXO do teto (compra viável) | 🟥 margem − = acima do teto | Teto BR = DPA÷6% • Teto US = DPA÷5%")
-            top=dfp.head(10)
-            g1,g2=st.columns(2)
-            with g1:
-                fig=go.Figure()
-                fig.add_trace(go.Bar(name="Preço atual",x=top["ticker"],y=top["preco"],marker_color="royalblue"))
-                fig.add_trace(go.Bar(name=f"Teto Bazin (proj)",x=top["ticker"],y=top["teto_proj"],marker_color="seagreen"))
-                fig.update_layout(barmode="group",template="plotly_white",height=420,
-                    title=dict(text="<b>Preço atual vs Teto Bazin (Top 10)</b>",x=0.5))
-                st.plotly_chart(fig,use_container_width=True)
-            with g2:
-                cores=["seagreen" if v>=0 else "crimson" for v in top["margem_teto_proj"]]
-                fig=go.Figure(go.Bar(x=top["ticker"],y=top["margem_teto_proj"],marker_color=cores,
-                    text=[f"{v:+.0f}%" for v in top["margem_teto_proj"]],textposition="outside"))
-                fig.add_hline(y=0,line_color="black")
-                fig.update_layout(template="plotly_white",height=420,
-                    title=dict(text="<b>Margem até o Teto Bazin (%)</b>",x=0.5))
-                st.plotly_chart(fig,use_container_width=True)
-            z=[[r_["mins_anuais"].get(a) for a in anos] for _,r_ in top.iterrows()]
-            fig=go.Figure(go.Heatmap(x=anos,y=top["ticker"],z=z,texttemplate="%{z:.2f}",textfont={"size":10},
-                colorscale="RdYlGn_r"))
-            fig.update_layout(template="plotly_white",height=420,
-                title=dict(text="<b>Mínimas anuais (últimos 4 anos + atual)</b>",x=0.5))
-            st.plotly_chart(fig,use_container_width=True)
-            botao_relatorio("rel_payout","relatorio_payout_dpa","Payout & DPA & Teto Bazin — Relatório",
-                [f"{r_['ticker']}: ROE {r_['roe']:.1f}% | payout {_fmt_payout(r_['payout_atual'])} | "
-                 f"margem teto {r_['margem_teto_proj']:+.1f}% | mín52w {r_['min_52w']:.2f} | preço {r_['preco']:.2f} | {r_['veredito']}" for _,r_ in dfp.iterrows()],dfp)
-
+                if v is None or (isinstance(v, float) and pd.isna(v)):
+                    return ""
+                num = float(str(v).replace('%', '').strip())
+                return "background-color:#90EE90" if num >= 15 else \
+                       "background-color:#ccffcc" if num >= ROE_MIN_PREMIUM else \
+                       "background-color:#ffe0b3" if num < 8 else ""
+            
+            sty = (disp[cols].style
+                   .format({"roe": "{:.1f}%", "payout_atual": "{:.1f}%", 
+                           "payout_4y": "{:.1f}%", "margem_teto_proj": "{:+.1f}%",
+                           "dy_proj": "{:.2f}%", "score": "{:.0f}"})
+                   .map(bg_payout, subset=["payout_atual", "payout_4y"])
+                   .map(bg_roe, subset=["roe"]))
+            
+            st.dataframe(sty, width="stretch", hide_index=True)
+            st.caption("🟩 margem + = preço ABAIXO do teto | 🟥 margem − = acima do teto")
 with aba10:
     st.subheader("🤖 Motor de Machine Learning — Treinamento ao Vivo")
-    st.caption("Treina XGBoost com dados reais do Yahoo Finance. Re-treina automaticamente a cada 4h.")
+    st.caption("Treina Random Forest com dados reais do Yahoo Finance. Re-treina automaticamente a cada 4h.")
+    
     if not HAS_ML:
-        st.warning("⚠️ Módulo `ml_engine` não encontrado. Crie `ml_engine.py` com a classe `TradingML` para habilitar esta aba.")
-        st.info("Se quiser, posso gerar o arquivo `ml_engine.py` separado para você.")
+        st.warning("️ Módulo `motor_ml` não encontrado. Verifique se o arquivo existe.")
     else:
         col1, col2, col3 = st.columns([2, 1, 1])
-        tk_ml = col1.text_input("Ticker ML", value=ticker_input if ticker_input else "PETR4").upper()
-        horizon = col2.selectbox("Horizonte", [1, 2, 4, 8, 24], index=2, format_func=lambda x: f"{x}h")
-        auto_train = col3.checkbox("Auto-retrain", value=True)
+        with col1:
+            tk_ml = st.text_input("Ticker ML", value=ticker_input if ticker_input else "NVO").upper()
+        with col2:
+            horizon = st.selectbox("Horizonte", [1, 2, 4, 8, 24], index=2, format_func=lambda x: f"{x}h")
+        with col3:
+            auto_train = st.checkbox("Auto-retrain", value=True)
+        
         if st.button("🚀 Treinar/Atualizar Modelo", type="primary"):
             with st.spinner(f"Treinando modelo para {tk_ml}..."):
-                ml = TradingML(tk_ml, horizon_hours=horizon)
-                ok, meta = ml.train(force=True)
+                # ✅ CORREÇÃO: Usar ClassificadorDeMercado ao invés de TradingML
+                ml = ClassificadorDeMercado(tk_ml, horizonte_dias=horizon)
+                ok, meta = ml.treinar(forcar_retreino=True)
                 if ok:
-                    st.success(f"✅ Treinado! Accuracy: {meta['accuracy']:.2%} | Samples: {meta['samples']}")
+                    st.success(f"✅ Treinado! Acurácia: {meta['acuracia']:.1%} | Amostras: {meta['amostras']}")
                     st.session_state[f'ml_{tk_ml}'] = ml
                 else:
                     st.error(f"❌ {meta}")
-        if st.button("🔮 Prever Agora"):
-            ml = st.session_state.get(f'ml_{tk_ml}') or TradingML(tk_ml, horizon_hours=horizon)
+        
+        if st.button(" Prever Agora"):
+            ml = st.session_state.get(f'ml_{tk_ml}')
+            if not ml:
+                ml = ClassificadorDeMercado(tk_ml, horizonte_dias=horizon)
             if auto_train:
                 ml.retrain_if_needed(max_age_hours=4)
             with st.spinner("Calculando predição..."):
-                pred = ml.predict()
-                regime = ml.detect_regime()
-            if pred:
+                pred = ml.prever()
+                regime = ml.detectar_regime()
+            if pred and "erro" not in pred:
                 st.markdown("---")
                 m1, m2, m3, m4 = st.columns(4)
-                m1.metric("Direção Prevista", pred['direction'])
-                m2.metric("P(Alta)", f"{pred['prob_up']:.1%}")
-                m3.metric("P(Baixa)", f"{pred['prob_down']:.1%}")
-                m4.metric("Confiança", f"{pred['confidence']:.1%}")
-                signal_color = {"COMPRA": "🟢", "VENDA": "🔴", "NEUTRO": "⚪"}
-                st.markdown(f"### SINAL: {signal_color[pred['signal']]} **{pred['signal']}**")
-                st.markdown("**Regime de Mercado Atual:**")
-                st.markdown(f"- Regime: **{regime['regime']}**")
-                st.markdown(f"- Retorno 20d: **{regime['ret_20d']:+.2f}%** | Vol: **{regime['volatility']:.1f}%**")
-                st.markdown(f"- Drawdown 60d: **{regime['drawdown_60d']:+.2f}%**")
-                st.markdown("**🧠 Top Features do Modelo:**")
-                for feat, imp in pred.get('top_features', []):
-                    st.markdown(f"- `{feat}`: {imp:.3f}")
-                st.markdown("---")
-                st.subheader("📈 Aplicação em Opções (Probabilidade ITM)")
-                colA, colB = st.columns(2)
-                strike = colA.number_input("Strike Call", value=float(ml.fetch_data()['Close'].iloc[-1] * 1.05))
-                dte = colB.number_input("DTE (dias)", value=30, step=1)
-                if st.button("Calcular P(ITM)"):
-                    with st.spinner("Treinando modelo específico de strike..."):
-                        itm = ml.predict_strike_itm(float(strike), int(dte))
-                    if itm and itm.get('prob_itm') is not None:
-                        c1, c2, c3 = st.columns(3)
-                        c1.metric("P(ITM)", f"{itm['prob_itm']:.1%}")
-                        c2.metric("P(OTM)", f"{itm['prob_otm']:.1%}")
-                        c3.metric("Estratégia Sugerida", itm['suggested_strategy'])
-                        if itm['prob_itm'] > 0.70:
-                            st.success("🟢 CALL ALTA PROBABILIDADE → **COMPRAR CALL**")
-                        elif itm['prob_itm'] < 0.30:
-                            st.info("🔵 CALL BAIXA PROBABILIDADE → **VENDER CALL (coberta)**")
-                        else:
-                            st.warning("🟡 Zona incerta → considerar **Spread**")
-                    else:
-                        st.error("Dados insuficientes para o strike.")
-                st.markdown("---")
-                st.subheader("🐂 vs 🐻 — Classificador de Regime")
-                if regime['regime'] == "BULL 🐂":
-                    st.success("**REGIME BULLISH** — Viés de alta. Priorizar calls e long positions.")
-                    st.markdown("✅ **Sugestões:** Call spreads, Long stock, Bull put spreads")
-                elif regime['regime'] == "BEAR 🐻":
-                    st.error("**REGIME BEARISH** — Viés de baixa. Priorizar puts e proteção.")
-                    st.markdown("✅ **Sugestões:** Put spreads, Protective puts, Bear call spreads")
-                else:
-                    st.warning("**REGIME LATERAL** — Mercado sem tendência.")
-                    st.markdown("✅ **Sugestões:** Iron condors, Covered calls, Cash-secured puts")
+                m1.metric("Direção Prevista", pred['sinal'].split()[0])
+                m2.metric("P(Alta)", f"{pred['probabilidade_alta']:.1%}")
+                m3.metric("P(Baixa)", f"{pred['probabilidade_baixa']:.1%}")
+                m4.metric("Confiança", f"{pred['confianca']:.1%}")
+                st.markdown(f"**Regime:** {regime['regime']} | **Retorno 20d:** {regime['retorno_20d']:+.2f}%")
             else:
-                st.error("Treine o modelo primeiro!")
-        st.markdown("---")
-        if st.button("📊 Rodar Backtest (últimos 30 dias)"):
-            ml = st.session_state.get(f'ml_{tk_ml}') or TradingML(tk_ml, horizon_hours=horizon)
-            if not ml.model_path.exists():
-                st.error("Treine o modelo primeiro!")
-            else:
-                from sklearn.metrics import accuracy_score
-                with st.spinner("Rodando backtest walk-forward..."):
-                    df = ml.fetch_data()
-                    features = ml._compute_features(df).dropna()
-                    labels = ml._compute_labels_direction(df, horizon)
-                    data = pd.concat([features, labels.rename('target')], axis=1).dropna()
-                    test_start = int(len(data) * 0.7)
-                    X_test = data.iloc[test_start:].drop('target', axis=1)
-                    y_test = data.iloc[test_start:]['target']
-                    if ml.feature_names:
-                        X_test = X_test[ml.feature_names]
-                        X_test_s = ml.scaler.transform(X_test)
-                        preds = ml.model.predict(X_test_s)
-                        probs = ml.model.predict_proba(X_test_s)[:, 1]
-                        acc = accuracy_score(y_test, preds)
-                        long_signals = probs > 0.6
-                        actual = df['Close'].iloc[test_start:test_start+len(preds)].pct_change(horizon).shift(-horizon).dropna().values
-                        if len(actual) >= len(long_signals):
-                            actual = actual[:len(long_signals)]
-                            ret_signal = actual[long_signals]
-                            ret_all = actual
-                            hit_rate = (ret_signal > 0).mean() * 100 if len(ret_signal) > 0 else 0
-                            c1, c2, c3, c4 = st.columns(4)
-                            c1.metric("Accuracy (test)", f"{acc:.1%}")
-                            c2.metric("Total sinais", len(preds))
-                            c3.metric("Sinais COMPRA", int(long_signals.sum()))
-                            c4.metric("Hit Rate (long)", f"{hit_rate:.1f}%")
-                            st.markdown(f"- Retorno médio dos sinais COMPRA: **{ret_signal.mean()*100:+.2f}%**")
-                            st.markdown(f"- Retorno médio do buy&hold: **{ret_all.mean()*100:+.2f}%**")
+                st.error(pred.get('erro', 'Erro desconhecido'))
