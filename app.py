@@ -521,7 +521,8 @@ with aba5:
             st.session_state['carteira_pos'].append((tk, int(novo_qt)))
             st.rerun()
     
-    pos = st.session_state['carteira_pos']
+    pos = st.session_state.get('carteira_pos', [])
+    
     if pos:
         st.markdown("**Posições:** " + " • ".join(f"{t} ×{q}" for t, q in pos))
         
@@ -531,20 +532,22 @@ with aba5:
                 try:
                     sigla = sigla_busca_yfinance(tk, "BR" if any(c.isdigit() for c in tk) else "US")
                     hist = buscar_dados_inteligente(sigla, periodo="1y", intervalo="1d")
+                    
+                    # Validação com indentação correta (dentro do try)
                     if hist is None or hist.empty:
-                        continue 
-                    if not hist.empty:
+                        continue
+                    
                     spot = float(hist['Close'].iloc[-1])
                     rows.append({'Ticker': tk, 'Qtd': q, 'Preço': spot, 'Valor': q * spot})
-                except:
+                except Exception:
                     pass
             
             if rows:
                 df_cart = pd.DataFrame(rows)
                 st.dataframe(df_cart, width='stretch', hide_index=True)
-                st.metric("Valor Total", f"R$ {df_cart['Valor'].sum():,.2f}")
+                st.metric("Valor Total da Carteira", f"R$ {df_cart['Valor'].sum():,.2f}")
     else:
-        st.info("Nenhuma posição adicionada.")
+        st.info("Nenhuma posição adicionada ainda.")
 
 # ABA 6: Calendário MDI
 with aba6:
