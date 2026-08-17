@@ -1273,70 +1273,123 @@ with aba3:
                 .rename(columns={'ticker':'Ticker','empresa':'Empresa','dy_projetivo':'DY %','dpa_projetivo':'DPA proj','freq_label':'Freq'}),width='stretch',hide_index=True)
     if medias: st.success(f"🎯 DY MÉDIO DA CARTEIRA: {sum(medias)/len(medias):.2f}%")
     botao_relatorio("rel_renda","relatorio_renda_todo_mes","Renda Todo Mês — Relatório",lin_r)
-
 with aba4:
     if btn_analisar and ticker_input:
-        local=EMPRESAS_DICT.get(ticker_input)
-        mk=local['mercado'] if local else ("BR" if any(c.isdigit() for c in ticker_input) else "US")
-        sigla=sigla_busca_yfinance(ticker_input,mk)
-        with st.spinner(f"Processando {sigla}..."):
-            tb,a=buscar_dados_ticker(sigla,capital,qtd,capital*RISCO_PCT_PADRAO,meta)
+        local = EMPRESAS_DICT.get(ticker_input)
+        mk = local['mercado'] if local else ("BR" if any(c.isdigit() for c in ticker_input) else "US")
+        sigla = sigla_busca_yfinance(ticker_input, mk)
+        
+        # ✅ CORREÇÃO 1: Cache de estado para evitar reprocessar gráficos ao mudar sidebar
+        cache_key = f"raiox_{sigla}"
+        if cache_key not in st.session_state:
+            with st.spinner(f"Processando {sigla}..."):
+                tb, a = buscar_dados_ticker(sigla, capital, qtd, capital * RISCO_PCT_PADRAO, meta)
+            st.session_state[cache_key] = (tb, a)
+        else:
+            tb, a = st.session_state[cache_key]
+
         if a:
             st.subheader(f"{a['ticker']} — {a['moeda']}{a['preco']:.2f} | {a['ver_dt']}")
-            st.dataframe(pd.DataFrame([tb]),width='stretch',hide_index=True)
+            st.dataframe(pd.DataFrame([tb]), width='stretch', hide_index=True)
+            
+            # ✅ CORREÇÃO 2: Inicializar vered para evitar erro em ativos futuros
+            vered = "AGUARDAR / HOLD"
+            
             if not a['is_future']:
-                vered=""
-                c1,c2=st.columns(2)
+                c1, c2 = st.columns(2)
                 with c1:
-                    with st.expander("RADAR DE VOLATILIDADE",expanded=True): st.markdown(md_radar(a))
-                    with st.expander("ESTRATÉGIA DE COMPRA ESCALONADA",expanded=True): st.markdown(md_estrategia(a))
-                    with st.expander("ASSIMETRIA BEAR & BULL",expanded=True):
-                        txt,vered=md_bear_bull(a); st.markdown(txt)
+                    with st.expander("RADAR DE VOLATILIDADE", expanded=True): 
+                        st.markdown(md_radar(a))
+                    with st.expander("ESTRATÉGIA DE COMPRA ESCALONADA", expanded=True): 
+                        st.markdown(md_estrategia(a))
+                    with st.expander("ASSIMETRIA BEAR & BULL", expanded=True):
+                        bear_bull_result = md_bear_bull(a)
+                        if bear_bull_result:
+                            txt, vered = bear_bull_result
+                            st.markdown(txt)
                 with c2:
-                    sm=md_simulador(a,meta)
+                    sm = md_simulador(a, meta)
                     if sm:
-                        with st.expander("SIMULADOR DE RENDA PASSIVA",expanded=True): st.markdown(sm)
-                    with st.expander("PARECER CNPI/CFA + RECOMENDAÇÃO",expanded=True): st.markdown(md_parecer_recomendacao(a,vered))
-                    cc=covered_call_sugerida(sigla,a['preco'])
-                    if not cc: cc=covered_call_simulada(sigla,a['preco'],a['vol_1y'] if a['vol_1y']>0 else 25.0)
+                        with st.expander("SIMULADOR DE RENDA PASSIVA", expanded=True): 
+                            st.markdown(sm)
+                    with st.expander("PARECER CNPI/CFA + RECOMENDAÇÃO", expanded=True): 
+                        st.markdown(md_parecer_recomendacao(a, vered))
+                    
+                    # Nota: covered_call_sugerida já tem @st.cache_data no código original, então é seguro
+                    cc = covered_call_sugerida(sigla, a['preco'])
+                    if not cc: 
+                        cc = covered_call_simulada(sigla, a['preco'], a['vol_1y'] if a['vol_1y'] > 0 else 25.0)
+                    
                     if cc:
-                        with st.expander("COVERED CALL SUGERIDA (Renda Extra)",expanded=True):
-                            aviso="- ⚠️ Sem cadeia real no Yahoo — prêmio **estimado via Black-Scholes** com HV.\n" if cc.get('sim') else ""
-                            st.markdown(aviso+f"- Vencimento: **{cc['venc']}** ({cc['dte']} dias)\n"
+                        with st.expander("COVERED CALL SUGERIDA (Renda Extra)", expanded=True):
+                            aviso = "- ⚠️ Sem cadeia real no Yahoo — prêmio **estimado via Black-Scholes** com HV.\n" if cc.get('sim') else ""
+                            st.markdown(aviso + f"- Vencimento: **{cc['venc']}** ({cc['dte']} dias)\n"
                                 f"- Strike OTM: **{a['moeda']}{cc['strike']:.2f}**\n"
                                 f"- Prêmio: **{a['moeda']}{cc['premio']:.2f}** ({cc['rend_pct']:.2f}%)\n"
                                 f"- Renda anualizada do prêmio: **{cc['rend_ano']:.2f}%**\n"
-                                f"- **DY AJUSTADO** (DY líq + prêmio): **{a['dys']['proj_liq']+cc['rend_ano']:.2f}%**")
-                st.markdown("---")
-                f1=graf_preco_tetos(a)
-                if f1: st.plotly_chart(f1,width='stretch')
-                f2=graf_dpa_anual(a)
-                if f2: st.plotly_chart(f2,width='stretch')
-                g1,g2=st.columns(2)
-                with g1:
-                    f3=graf_macro(a)
-                    if f3: st.plotly_chart(f3,width='stretch')
-                    f4=graf_volatilidade(a)
-                    if f4: st.plotly_chart(f4,width='stretch')
-                with g2:
-                    f5=graf_qualidade(a)
-                    if f5: st.plotly_chart(f5,width='stretch')
-                    f6=graf_fundamentos(a)
-                    if f6: st.plotly_chart(f6,width='stretch')
-                f7=graf_daytrade(a)
-                if f7: st.plotly_chart(f7,width='stretch')
-                f8=graf_simulacao(a,meta)
-                if f8: st.plotly_chart(f8,width='stretch')
-                out=io.BytesIO()
-                with pd.ExcelWriter(out,engine='openpyxl') as w:
-                    pd.DataFrame([tb]).T.to_excel(w,sheet_name="KPIs",header=False)
-                    pd.DataFrame({"Relatorio":[f"{a['ticker']} — Relatório Fundamentalista"]+md_radar(a).splitlines()+
-                        md_estrategia(a).splitlines()+md_bear_bull(a)[0].splitlines()+md_parecer_recomendacao(a,vered).splitlines()}).to_excel(w,sheet_name="Analise",index=False)
-                st.download_button("📊 Baixar Excel (.xlsx)",out.getvalue(),f"Relatorio_{a['ticker']}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",key="xl_raiox")
-        else: st.error(f"❌ Não foi possível carregar {sigla}.")
-    else: st.info("👈 Digite um ticker na barra lateral e clique em Analisar.")
-
+                                f"- **DY AJUSTADO** (DY líq + prêmio): **{a['dys']['proj_liq'] + cc['rend_ano']:.2f}%**")
+            
+            st.markdown("---")
+            
+            # Gráficos Fundamentais
+            f1 = graf_preco_tetos(a)
+            if f1: st.plotly_chart(f1, width='stretch')
+            f2 = graf_dpa_anual(a)
+            if f2: st.plotly_chart(f2, width='stretch')
+            
+            g1, g2 = st.columns(2)
+            with g1:
+                f3 = graf_macro(a)
+                if f3: st.plotly_chart(f3, width='stretch')
+                f4 = graf_volatilidade(a)
+                if f4: st.plotly_chart(f4, width='stretch')
+            with g2:
+                f5 = graf_qualidade(a)
+                if f5: st.plotly_chart(f5, width='stretch')
+                f6 = graf_fundamentos(a)
+                if f6: st.plotly_chart(f6, width='stretch')
+            
+            # ✅ CORREÇÃO 3: Removido graf_daytrade(a) daqui. 
+            # Ele já existe na Aba 8. Manter aqui duplica a requisição pesada de dados 1h e causa Rate Limit.
+            
+            f8 = graf_simulacao(a, meta)
+            if f8: st.plotly_chart(f8, width='stretch')
+            
+            # ✅ CORREÇÃO 4: Exportação Excel segura (evita AttributeError com .splitlines() em None)
+            out = io.BytesIO()
+            try:
+                with pd.ExcelWriter(out, engine='openpyxl') as w:
+                    pd.DataFrame([tb]).T.to_excel(w, sheet_name="KPIs", header=False)
+                    
+                    # Garante que sejam strings antes de chamar splitlines()
+                    txt_radar = (md_radar(a) or "")
+                    txt_estrat = (md_estrategia(a) or "")
+                    txt_bear_bull = (md_bear_bull(a)[0] if md_bear_bull(a) else "")
+                    txt_parecer = (md_parecer_recomendacao(a, vered) or "")
+                    
+                    relatorio_linhas = [f"{a['ticker']} — Relatório Fundamentalista"] + \
+                                       txt_radar.splitlines() + \
+                                       txt_estrat.splitlines() + \
+                                       txt_bear_bull.splitlines() + \
+                                       txt_parecer.splitlines()
+                                       
+                    pd.DataFrame({"Relatorio": relatorio_linhas}).to_excel(w, sheet_name="Analise", index=False)
+                
+                st.download_button(
+                    "📊 Baixar Excel (.xlsx)",
+                    out.getvalue(),
+                    f"Relatorio_{a['ticker']}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    key="xl_raiox"
+                )
+            except Exception as e:
+                st.error(f"Erro ao gerar relatório Excel: {e}")
+                
+        else: 
+            st.error(f"❌ Não foi possível carregar {sigla}. Verifique se o ticker está correto.")
+            
+    else: 
+        st.info("👈 Digite um ticker na barra lateral e clique em 'Analisar Ativo'.")
 with aba5:
     st.subheader("CENTRAL DE OPÇÕES")
     tick_op=st.text_input("Ticker para opções",value=ticker_input if ticker_input else "AAPL").upper()
