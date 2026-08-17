@@ -7,6 +7,7 @@ import math, logging, warnings, io, re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from itertools import combinations
 from datetime import datetime
+from data_sources import buscar_dados_inteligente, buscar_info_ativo
 
 # Importações da biblioteca BSM
 try:
