@@ -30,9 +30,10 @@ def buscar_dados_yfinance(ticker: str, periodo: str = "1y", intervalo: str = "1d
             
         except Exception as e:
             if "Rate Limit" in str(e) or tentativa == MAX_RETRIES - 1:
-                st.error(f"Erro ao buscar dados de {ticker} após {MAX_RETRIES} tentativas: {e}")
                 return None
-            time.sleep(RETRY_DELAY * (2 ** tentativa))  # Exponential backoff
+            time.sleep(RETRY_DELAY * (2 ** tentativa))
+    
+    return None
 
 
 @st.cache_data(ttl=CACHE_TTL, show_spinner=False)
@@ -41,10 +42,8 @@ def buscar_dados_polygon(ticker: str, api_key: str, periodo_dias: int = 365) -> 
     Busca dados da API Polygon.io (mais estável que yfinance).
     """
     try:
-        # Ajusta ticker para formato Polygon
         ticker_poly = ticker.replace(".SA", "")
         
-        # Calcula datas
         fim = datetime.now()
         inicio = fim - timedelta(days=periodo_dias)
         
@@ -75,8 +74,7 @@ def buscar_dados_polygon(ticker: str, api_key: str, periodo_dias: int = 365) -> 
         
         return df[["Open", "High", "Low", "Close", "Volume"]]
         
-    except Exception as e:
-        st.error(f"Erro Polygon: {e}")
+    except Exception:
         return None
 
 
@@ -86,13 +84,11 @@ def buscar_dados_thetadata(ticker: str, user: str, password: str, periodo_dias: 
     Busca dados da ThetaData (API profissional).
     """
     try:
-        # ThetaData usa autenticação básica
         from requests.auth import HTTPBasicAuth
         
         fim = datetime.now()
         inicio = fim - timedelta(days=periodo_dias)
         
-        # Endpoint de dados históricos
         url = f"https://api.thetadata.net/history/{ticker}"
         params = {
             "start": inicio.strftime("%Y-%m-%d"),
@@ -127,9 +123,33 @@ def buscar_dados_thetadata(ticker: str, user: str, password: str, periodo_dias: 
             "volume": "Volume"
         })
         
-    except Exception as e:
-        st.error(f"Erro ThetaData: {e}")
+    except Exception:
         return None
+
+
+@st.cache_data(ttl=CACHE_TTL, show_spinner=False)
+def buscar_info_ativo(ticker: str) -> Dict:
+    """
+    Busca informações fundamentais do ativo com cache.
+    """
+    try:
+        ativo = yf.Ticker(ticker)
+        info = ativo.info or {}
+        
+        return {
+            "marketCap": info.get("marketCap", 0),
+            "trailingEps": info.get("trailingEps", 0),
+            "bookValue": info.get("bookValue", 0),
+            "returnOnEquity": info.get("returnOnEquity", 0),
+            "dividendRate": info.get("dividendRate", 0),
+            "payoutRatio": info.get("payoutRatio", 0),
+            "beta": info.get("beta", 0),
+            "enterpriseToEbitda": info.get("enterpriseToEbitda", 0),
+            "freeCashflow": info.get("freeCashflow", 0),
+            "sharesOutstanding": info.get("sharesOutstanding", 0)
+        }
+    except Exception:
+        return {}
 
 
 def buscar_dados_inteligente(ticker: str, periodo: str = "1y", intervalo: str = "1d") -> Optional[pd.DataFrame]:
@@ -146,7 +166,6 @@ def buscar_dados_inteligente(ticker: str, periodo: str = "1y", intervalo: str = 
     # Tenta Polygon primeiro (se tiver chave)
     polygon_key = secrets.get("polygon", {}).get("api_key")
     if polygon_key:
-        st.info(f"🔍 Buscando {ticker} via Polygon...")
         df = buscar_dados_polygon(ticker, polygon_key)
         if df is not None:
             return df
@@ -154,7 +173,6 @@ def buscar_dados_inteligente(ticker: str, periodo: str = "1y", intervalo: str = 
     # Tenta ThetaData (se tiver credenciais)
     thetadata_config = secrets.get("thetadata", {})
     if thetadata_config.get("user") and thetadata_config.get("pass"):
-        st.info(f"🔍 Buscando {ticker} via ThetaData...")
         df = buscar_dados_thetadata(
             ticker, 
             thetadata_config["user"], 
@@ -164,33 +182,4 @@ def buscar_dados_inteligente(ticker: str, periodo: str = "1y", intervalo: str = 
             return df
     
     # Fallback para yfinance
-    st.info(f"🔍 Buscando {ticker} via Yahoo Finance...")
     return buscar_dados_yfinance(ticker, periodo, intervalo)
-
-
-def buscar_info_ativo(ticker: str) -> Dict:
-    """
-    Busca informações fundamentais do ativo com cache.
-    """
-    @st.cache_data(ttl=CACHE_TTL, show_spinner=False)
-    def _buscar(ticker_interno: str):
-        try:
-            ativo = yf.Ticker(ticker_interno)
-            info = ativo.info
-            
-            return {
-                "marketCap": info.get("marketCap", 0),
-                "trailingEps": info.get("trailingEps", 0),
-                "bookValue": info.get("bookValue", 0),
-                "returnOnEquity": info.get("returnOnEquity", 0),
-                "dividendRate": info.get("dividendRate", 0),
-                "payoutRatio": info.get("payoutRatio", 0),
-                "beta": info.get("beta", 0),
-                "enterpriseToEbitda": info.get("enterpriseToEbitda", 0),
-                "freeCashflow": info.get("freeCashflow", 0),
-                "sharesOutstanding": info.get("sharesOutstanding", 0)
-            }
-        except:
-            return {}
-    
-    return _buscar(ticker)
