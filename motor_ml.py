@@ -7,8 +7,8 @@ from datetime import datetime
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import accuracy_score
+from data_sources import buscar_dados_inteligente
 
-# Configuração de diretório de cache para os modelos treinados
 DIRETORIO_CACHE = Path.home() / ".cache_analisador_ml"
 DIRETORIO_CACHE.mkdir(parents=True, exist_ok=True)
 
@@ -71,14 +71,12 @@ class ClassificadorDeMercado:
         self.nomes_atributos = None
         self.metricas_treino = {}
 
-    def buscar_dados(self, periodo: str = "2y", intervalo: str = "1d") -> pd.DataFrame:
+     def buscar_dados(self, periodo: str = "2y", intervalo: str = "1d") -> pd.DataFrame:
+        """Busca dados usando fonte inteligente (com cache e fallback)."""
         try:
-            # Tenta com sufixo .SA se for brasileiro e não tiver sufixo
-            ticker_busca = self.ticker if "." in self.ticker or "=" in self.ticker else f"{self.ticker}.SA"
-            dados = yf.Ticker(ticker_busca).history(period=periodo, interval=intervalo)
-            if dados.empty and "." in self.ticker:
-                dados = yf.Ticker(self.ticker.replace(".SA", "")).history(period=periodo, interval=intervalo)
-            return dados
+            # Usa a função inteligente que já lida com sufixo .SA, cache e múltiplas fontes
+            df = buscar_dados_inteligente(self.ticker, periodo=periodo, intervalo=intervalo)
+            return df if df is not None else pd.DataFrame()
         except Exception:
             return pd.DataFrame()
 
