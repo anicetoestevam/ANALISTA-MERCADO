@@ -405,10 +405,13 @@ with aba3:
             st.markdown("#### Parâmetros")
             ticker_op = st.text_input("Ticker da Opção", value="PETR4.SA").upper()
             tipo_op = st.selectbox("Tipo", ["call", "put"])
-            
-            ativo_op = yf.Ticker(ticker_op)
-            hist_op = ativo_op.history(period="5d", interval="1d")
-            preco_spot = float(hist_op['Close'].iloc[-1]) if not hist_op.empty else 30.0
+
+            hist_op = buscar_dados_inteligente(ticker_op, periodo="5d", intervalo="1d")
+            if hist_op is not None and not hist_op.empty:
+            preco_spot = float(hist_op['Close'].iloc[-1])
+            else:
+            preco_spot = 30.0 # Valor padrão se falhar
+            st.warning(f"Usando preço padrão para {ticker_op} (falha ao buscar dados).")
             
             preco_exercicio = st.number_input("Strike", value=preco_spot, step=0.5)
             taxa_livre = st.number_input("Taxa Livre de Risco Anual (%)", value=10.5) / 100
@@ -522,8 +525,9 @@ with aba5:
             for tk, q in pos:
                 try:
                     sigla = sigla_busca_yfinance(tk, "BR" if any(c.isdigit() for c in tk) else "US")
-                    ativo = yf.Ticker(sigla)
-                    hist = ativo.history(period="1y", interval="1d")
+                    hist = buscar_dados_inteligente(sigla, periodo="1y", intervalo="1d")
+                    if hist is None or hist.empty:
+                    continue 
                     if not hist.empty:
                         spot = float(hist['Close'].iloc[-1])
                         rows.append({'Ticker': tk, 'Qtd': q, 'Preço': spot, 'Valor': q * spot})
