@@ -6,8 +6,8 @@ import plotly.graph_objects as go
 import math, logging, warnings, io, re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from itertools import combinations
+from data_sources import buscar_dados_inteligente, buscar_info_ativo
 
-# ✅ NOVO: Importação do módulo de dados inteligente (resolve o Rate Limit)
 try:
     from data_sources import buscar_dados_inteligente, buscar_info_ativo
 except ImportError:
