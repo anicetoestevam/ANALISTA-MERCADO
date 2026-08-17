@@ -842,12 +842,19 @@ def buscar_payout_completo(ticker,mercado):
     return res
 
 def enriquecer_top10(top10):
+    """Versão otimizada com cache e thread pool."""
     def _fetch(e):
-        r=buscar_payout_completo(e["ticker"],e["mercado"])
-        e["payout_ttm"]=r["payout_ttm"]
-        e["payout_medio_4y"]=r["payout_medio_4y"]
-        if r["dpa_4y"] is not None: e["dpa_medio_4y"]=r["dpa_4y"]
-    with ThreadPoolExecutor(max_workers=5) as ex:
+        try:
+            # Usa buscar_info_ativo que tem cache
+            info = buscar_info_ativo(sigla_busca_yfinance(e["ticker"], e["mercado"]))
+            e["payout_ttm"] = info.get("payoutRatio", 0) * 100 if info.get("payoutRatio") else None
+            e["dpa_medio_4y"] = info.get("dividendRate", 0)
+        except:
+            e["payout_ttm"] = None
+            e["dpa_medio_4y"] = None
+    
+    # Processa em paralelo com limite de threads
+    with ThreadPoolExecutor(max_workers=3) as ex:
         list(ex.map(_fetch, top10))
 
 def _buscar_payout_paralelo(pares):
