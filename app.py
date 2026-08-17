@@ -1,3 +1,4 @@
+from base_ativos import EMPRESAS_LISTA_TODAS, EMPRESAS_DICT, MESES_ANO
 import streamlit as st
 import pandas as pd
 import numpy as np
