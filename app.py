@@ -1,4 +1,3 @@
-from base_ativos import EMPRESAS_LISTA_TODAS, EMPRESAS_DICT, MESES_ANO
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -7,6 +6,7 @@ import plotly.graph_objects as go
 import math, logging, warnings, io, re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from itertools import combinations
+from base_ativos import EMPRESAS_LISTA_TODAS, EMPRESAS_DICT, MESES_ANO
 
 # Importação dos motores desenvolvidos
 from motor_opcoes import BuscadorDadosOpcoes, CalculadoraOpcoes, ModeloMerton
