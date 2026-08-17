@@ -353,12 +353,14 @@ with aba2:
         sigla = sigla_busca_yfinance(ticker_input, "BR" if any(c.isdigit() for c in ticker_input) else "US")
         with st.spinner(f"Processando dados fundamentalistas de {sigla}..."):
             try:
+                # ✅ Busca usando o módulo data_sources (com cache)
                 hist_1y = buscar_dados_inteligente(sigla, periodo="1y", intervalo="1d")
                 info = buscar_info_ativo(sigla)
-
+                
+                # ✅ Validação: se não conseguiu buscar dados, para aqui
                 if hist_1y is None or hist_1y.empty:
-                st.error(f"Não foi possível obter dados de {sigla}. Tente novamente mais tarde.")
-                st.stop()
+                    st.error(f"Não foi possível obter dados de {sigla}. Tente novamente mais tarde.")
+                    st.stop()
                 
                 preco_atual = float(hist_1y['Close'].iloc[-1]) if not hist_1y.empty else 0.0
                 eps = float(info.get("trailingEps", 0) or 0)
@@ -370,8 +372,10 @@ with aba2:
                 valor_graham = math.sqrt(GRAHAM_FACTOR * eps * bvps) if eps > 0 and bvps > 0 else 0.0
                 
                 dados_ativo = {
-                    "ticker": ticker_input, "moeda": "R$" if sigla.endswith(".SA") else "$",
-                    "preco": preco_atual, "hist_1y": hist_1y,
+                    "ticker": ticker_input,
+                    "moeda": "R$" if sigla.endswith(".SA") else "$",
+                    "preco": preco_atual,
+                    "hist_1y": hist_1y,
                     "roe": roe,
                     "tetos": {"medio_4y": teto_bazin},
                     "v_graham": valor_graham
@@ -385,13 +389,14 @@ with aba2:
                 col3.metric("Valor Graham", f"{dados_ativo['moeda']}{valor_graham:.2f}" if valor_graham > 0 else "N/A")
                 
                 fig = graf_preco_tetos(dados_ativo)
-                if fig: st.plotly_chart(fig, width='stretch')
+                if fig:
+                    st.plotly_chart(fig, width='stretch')
                 
             except Exception as e:
                 st.error(f"Erro ao buscar dados: {e}")
     else:
-        st.info("👈 Digite um ticker na barra lateral e clique em 'Analisar Ativo'.")
-
+        st.info(" Digite um ticker na barra lateral e clique em 'Analisar Ativo'.")
+        
 # ABA 3: Motor de Opções (BSM)
 with aba3:
     st.subheader("📈 Motor de Opções (Black-Scholes-Merton)")
