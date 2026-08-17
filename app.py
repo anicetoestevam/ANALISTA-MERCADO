@@ -413,10 +413,10 @@ with aba3:
 
             hist_op = buscar_dados_inteligente(ticker_op, periodo="5d", intervalo="1d")
             if hist_op is not None and not hist_op.empty:
-            preco_spot = float(hist_op['Close'].iloc[-1])
+                preco_spot = float(hist_op['Close'].iloc[-1])
             else:
-            preco_spot = 30.0 # Valor padrão se falhar
-            st.warning(f"Usando preço padrão para {ticker_op} (falha ao buscar dados).")
+                preco_spot = 30.0 # Valor padrão se falhar
+                st.warning(f"Usando preço padrão para {ticker_op} (falha ao buscar dados).")
             
             preco_exercicio = st.number_input("Strike", value=preco_spot, step=0.5)
             taxa_livre = st.number_input("Taxa Livre de Risco Anual (%)", value=10.5) / 100
