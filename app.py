@@ -532,10 +532,10 @@ with aba5:
                     sigla = sigla_busca_yfinance(tk, "BR" if any(c.isdigit() for c in tk) else "US")
                     hist = buscar_dados_inteligente(sigla, periodo="1y", intervalo="1d")
                     if hist is None or hist.empty:
-                    continue 
+                        continue 
                     if not hist.empty:
-                        spot = float(hist['Close'].iloc[-1])
-                        rows.append({'Ticker': tk, 'Qtd': q, 'Preço': spot, 'Valor': q * spot})
+                    spot = float(hist['Close'].iloc[-1])
+                    rows.append({'Ticker': tk, 'Qtd': q, 'Preço': spot, 'Valor': q * spot})
                 except:
                     pass
             
