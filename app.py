@@ -352,9 +352,12 @@ with aba2:
         sigla = sigla_busca_yfinance(ticker_input, "BR" if any(c.isdigit() for c in ticker_input) else "US")
         with st.spinner(f"Processando dados fundamentalistas de {sigla}..."):
             try:
-                ativo = yf.Ticker(sigla)
-                info = ativo.info or {}
-                hist_1y = ativo.history(period="1y", interval="1d")
+                hist_1y = buscar_dados_inteligente(sigla, periodo="1y", intervalo="1d")
+                info = buscar_info_ativo(sigla)
+
+                if hist_1y is None or hist_1y.empty:
+                st.error(f"Não foi possível obter dados de {sigla}. Tente novamente mais tarde.")
+                st.stop()
                 
                 preco_atual = float(hist_1y['Close'].iloc[-1]) if not hist_1y.empty else 0.0
                 eps = float(info.get("trailingEps", 0) or 0)
