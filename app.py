@@ -1972,15 +1972,8 @@ with aba10:
                 st.markdown(f"- Preço atual: **{regime['preco_atual']:.2f}**")
                 st.markdown(f"- SMA50: **{regime['sma_50']:.2f}** | SMA200: **{regime['sma_200']:.2f}**")
             else:
-                st.error(pred.get('erro', 'Erro desconhecido'))import streamlit as st
-import pandas as pd
-import numpy as np
-import yfinance as yf
-import plotly.graph_objects as go
-import math, logging, warnings, io, re
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from itertools import combinations
-
+                st.error(pred.get('erro', 'Erro desconhecido'))
+                
 try:
     from data_sources import buscar_dados_inteligente, buscar_info_ativo
 except ImportError:
