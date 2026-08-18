@@ -1467,7 +1467,9 @@ with aba2:
     freqs = {e['ticker'] for m in cal for e in cal[m] if e.get('frequencia') in ('B', 'T', 'T1', 'T2', 'T3')}
     mods = {e['ticker'] for m in cal for e in cal[m] if e.get('frequencia') not in ('M', 'B', 'T', 'T1', 'T2', 'T3')}
     c1, c2, c3 = st.columns(3)
-    c1.metric("Pagadoras MENSAL", len(mensais)); c2.metric("FREQUENTES (B/T)", len(freqs)); c3.metric("MODERADAS (S/A)", len(mods))
+    c1.metric("Pagadoras MENSAL", len(mensais))
+    c2.metric("FREQUENTES (B/T)", len(freqs))
+    c3.metric("MODERADAS (S/A)", len(mods))
     for mes in MESES_ANO:
         with st.expander(f"{mes} — {len(cal[mes])} pagamento(s)" + (f" | TOP: {tops[MESES_ANO.index(mes)]}" if tops[MESES_ANO.index(mes)] else "")):
             if cal[mes]:
@@ -1475,7 +1477,7 @@ with aba2:
                     .rename(columns={'ticker': 'Ticker', 'empresa': 'Empresa', 'preco': 'Preço', 'dy_projetivo': 'DY Proj %', 'freq_label': 'Freq', 'categoria': 'Categoria'}), width='stretch', hide_index=True)
     botao_relatorio("rel_mdi", "relatorio_calendario_mdi", "Calendário MDI — Relatório",
         [f"{mes}: {len(cal[mes])} pagamentos | TOP {tops[MESES_ANO.index(mes)] or '-'}" for mes in MESES_ANO])
-
+    
 with aba3:
     st.subheader('CARTEIRA "RENDA TODO MÊS" — Top 3 por mês')
     medias = []; lin_r = []
