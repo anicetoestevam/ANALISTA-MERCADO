@@ -1377,11 +1377,15 @@ with aba1:
             e.setdefault('dpa_medio_4y', None)
             e.setdefault('payout_ttm', None)
             e.setdefault('payout_medio_4y', None)
-    
+
+    # ✅ Garante que TODOS tenham freq_label
+    for e in top20:
+        e.setdefault('freq_label', e.get('frequencia', 'N/D'))
+
     df_top20 = pd.DataFrame(top20)[['ticker', 'empresa', 'categoria', 'preco', 'preco_teto', 
                                      'margem_teto', 'dy_projetivo', 'dpa_medio_4y', 
                                      'payout_ttm', 'payout_medio_4y', 'freq_label']].copy()
-    
+
     df_top20['payout_ttm'] = df_top20['payout_ttm'].apply(_fmt_payout)
     df_top20['payout_medio_4y'] = df_top20['payout_medio_4y'].apply(_fmt_payout)
     df_top20['dpa_medio_4y'] = df_top20['dpa_medio_4y'].apply(lambda v: f"{v:.4f}" if pd.notna(v) else "—")
@@ -1432,7 +1436,7 @@ with aba1:
             if txt: st.markdown(txt)
         
         botao_relatorio("rel_garimpo", "relatorio_garimpo", "Garimpo de Mínimas — Relatório", [], df_garimpo)
-
+        
 with aba2:
     st.subheader("RESUMO MDI — pagamentos por mês")
     cal = calendario_mdi(mf)
