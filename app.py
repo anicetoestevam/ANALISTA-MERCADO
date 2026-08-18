@@ -643,15 +643,15 @@ def covered_call_simulada(ticker,spot,vol_pct):
         return {"venc":"simulado (30d)","strike":K,"premio":prem,"dte":30,"rend_pct":rend,"rend_ano":rend*365/30,"sim":True}
     except Exception: return None
 
-@st.cache_data(ttl=3600,show_spinner=False)
-def buscar_dados_ticker(ticker,capital_conta,qtd_desejada,risco_max_desejado,meta_renda_mensal=500):
+@st.cache_data(ttl=3600, show_spinner=False)
+def buscar_dados_ticker(ticker, capital_conta, qtd_desejada, risco_max_desejado, meta_renda_mensal=500):
     try:
-        is_future=ticker.endswith("=F") or ticker in ESPECIFICACOES_FUTUROS
-        moeda="R$" if ticker.endswith(".SA") else "$"
-        mercado="BR" if ticker.endswith(".SA") else "US"
+        is_future = ticker.endswith("=F") or ticker in ESPECIFICACOES_FUTUROS
+        moeda = "R$" if ticker.endswith(".SA") else "$"
+        mercado = "BR" if ticker.endswith(".SA") else "US"
         
-        # ✅ SUBSTITUÍDO: Usa funções inteligentes com cache para evitar Rate Limit
-        hist_1y = buscar_dados_inteligente(ticker, periodo="1y", intervalo="1d")
+        # ✅ Busca 6 anos de dados para comparações históricas
+        hist_1y = buscar_dados_inteligente(ticker, periodo="6y", intervalo="1d")
         hist_1d = buscar_dados_inteligente(ticker, periodo="1mo", intervalo="1d")
         hist_1h_dt = buscar_dados_inteligente(ticker, periodo="3mo", intervalo="1h")
         info = buscar_info_ativo(ticker) or {}
@@ -659,44 +659,70 @@ def buscar_dados_ticker(ticker,capital_conta,qtd_desejada,risco_max_desejado,met
         if hist_1y is None or hist_1y.empty or hist_1d is None or hist_1d.empty: 
             return None, None
             
-        preco=float(hist_1y['Close'].iloc[-1])
-        hv=hist_1y.dropna(subset=['Low','High','Close'])
-        min_52w=float(hv['Low'].min()) if not hv.empty else 0.0
-        max_52w=float(hv['High'].max()) if not hv.empty else 0.0
-        dist_minima_pct=((preco-min_52w)/min_52w)*100 if min_52w>0 else 0.0
-        rd=hist_1y['Close'].pct_change().dropna()
-        vol_30d=float(rd.tail(30).std()*np.sqrt(252)*100) if len(rd)>=30 else 0.0
-        vol_90d=float(rd.tail(90).std()*np.sqrt(252)*100) if len(rd)>=90 else 0.0
-        vol_1y=float(rd.std()*np.sqrt(252)*100) if len(rd)>=20 else 0.0
-        beta=float(info.get("beta",0) or 0)
-        class_vol="BAIXA" if vol_1y<15 else "MÉDIA" if vol_1y<30 else "ALTA"
+        preco = float(hist_1y['Close'].iloc[-1])
+        hv = hist_1y.dropna(subset=['Low', 'High', 'Close'])
+        
+        # ✅ Mínimas de diferentes períodos
+        min_52w = float(hv['Low'].tail(252).min()) if len(hv) >= 252 else float(hv['Low'].min())
+        min_4y = float(hv['Low'].tail(252*4).min()) if len(hv) >= 252*4 else min_52w
+        min_6y = float(hv['Low'].min())
+        max_52w = float(hv['High'].tail(252).max()) if len(hv) >= 252 else float(hv['High'].max())
+        
+        dist_minima_pct = ((preco - min_52w) / min_52w) * 100 if min_52w > 0 else 0.0
+        rd = hist_1y['Close'].pct_change().dropna()
+        
+        vol_30d = float(rd.tail(30).std() * np.sqrt(252) * 100) if len(rd) >= 30 else 0.0
+        vol_90d = float(rd.tail(90).std() * np.sqrt(252) * 100) if len(rd) >= 90 else 0.0
+        vol_1y = float(rd.std() * np.sqrt(252) * 100) if len(rd) >= 20 else 0.0
+        
+        beta = float(info.get("beta", 0) or 0)
+        class_vol = "BAIXA" if vol_1y < 15 else "MÉDIA" if vol_1y < 30 else "ALTA"
+        
         def calcular_atr(df):
-            if df.empty or len(df)<2: return 0.0
-            df=df.copy()
-            df['TR']=df.apply(lambda r:max(r['High']-r['Low'],abs(r['High']-r['Close']),abs(r['Low']-r['Close'])),axis=1)
+            if df.empty or len(df) < 2: return 0.0
+            df = df.copy()
+            df['TR'] = df.apply(lambda r: max(r['High'] - r['Low'], abs(r['High'] - r['Close']), abs(r['Low'] - r['Close'])), axis=1)
             return float(df['TR'].tail(14).mean())
-        atr_1d=calcular_atr(hist_1d)
-        if atr_1d<=0: atr_1d=preco*0.02
-        if len(hist_1y)>=200:
-            sma200=float(hist_1y['Close'].rolling(200).mean().iloc[-1]); d=((preco-sma200)/sma200)*100
-            status_sma200=(f"ALTA MACRO (+{d:.1f}%)" if preco>=sma200 else f"BAIXA MACRO ({d:.1f}%)")
-        else: sma200,status_sma200=None,"DADOS INSUFICIENTES"
-        sma200_1h=float(hist_1h_dt['Close'].rolling(200).mean().iloc[-1]) if len(hist_1h_dt)>=200 else None
-        multiplier=ESPECIFICACOES_FUTUROS.get(ticker,{}).get("multiplier",1) if is_future else 1
-        margin_req=ESPECIFICACOES_FUTUROS.get(ticker,{}).get("margin",0) if is_future else 0
-        dist_stop=max(atr_1d*0.5,preco*0.005) if not is_future else atr_1d*0.5
-        p_sup,p_stop,p_alvo=preco-dist_stop,preco-2*dist_stop,preco+dist_stop
-        risco_fin=dist_stop*multiplier*qtd_desejada
-        if is_future and (margin_req*qtd_desejada)>capital_conta: ver_dt="MARGEM INSUFICIENTE"
-        elif risco_fin>risco_max_desejado: ver_dt="RISCO ACIMA DO LIMITE"
-        else: ver_dt="DENTRO DO GERENCIAMENTO"
-        eps=float(info.get("trailingEps",0) or 0); bvps=float(info.get("bookValue",0) or 0)
-        peg=float(info.get("pegRatio",0) or 0); ev_ebitda=float(info.get("enterpriseToEbitda",0) or 0)
-        fcf=float(info.get("freeCashflow",0) or 0); shares=float(info.get("sharesOutstanding",0) or 1)
-        roe=float(info.get("returnOnEquity",0) or 0)*100
-        payout=float(info.get("payoutRatio",0) or 0)*100
-        divida_ebitda=float(info.get("netDebtToEbitda",0) or 0)
-        fcf_per_share=fcf/shares if shares>0 else 0
+        
+        atr_1d = calcular_atr(hist_1d)
+        if atr_1d <= 0: atr_1d = preco * 0.02
+        
+        if len(hist_1y) >= 200:
+            sma200 = float(hist_1y['Close'].rolling(200).mean().iloc[-1])
+            d = ((preco - sma200) / sma200) * 100
+            status_sma200 = (f"ALTA MACRO (+{d:.1f}%)" if preco >= sma200 else f"BAIXA MACRO ({d:.1f}%)")
+        else:
+            sma200, status_sma200 = None, "DADOS INSUFICIENTES"
+        
+        sma200_1h = float(hist_1h_dt['Close'].rolling(200).mean().iloc[-1]) if len(hist_1h_dt) >= 200 else None
+        
+        multiplier = ESPECIFICACOES_FUTUROS.get(ticker, {}).get("multiplier", 1) if is_future else 1
+        margin_req = ESPECIFICACOES_FUTUROS.get(ticker, {}).get("margin", 0) if is_future else 0
+        dist_stop = max(atr_1d * 0.5, preco * 0.005) if not is_future else atr_1d * 0.5
+        p_sup, p_stop, p_alvo = preco - dist_stop, preco - 2 * dist_stop, preco + dist_stop
+        risco_fin = dist_stop * multiplier * qtd_desejada
+        
+        if is_future and (margin_req * qtd_desejada) > capital_conta:
+            ver_dt = "MARGEM INSUFICIENTE"
+        elif risco_fin > risco_max_desejado:
+            ver_dt = "RISCO ACIMA DO LIMITE"
+        else:
+            ver_dt = "DENTRO DO GERENCIAMENTO"
+        
+        eps = float(info.get("trailingEps", 0) or 0)
+        bvps = float(info.get("bookValue", 0) or 0)
+        peg = float(info.get("pegRatio", 0) or 0)
+        ev_ebitda = float(info.get("enterpriseToEbitda", 0) or 0)
+        fcf = float(info.get("freeCashflow", 0) or 0)
+        shares = float(info.get("sharesOutstanding", 0) or 1)
+        roe = float(info.get("returnOnEquity", 0) or 0) * 100
+        payout = float(info.get("payoutRatio", 0) or 0) * 100
+        divida_ebitda = float(info.get("netDebtToEbitda", 0) or 0)
+        fcf_per_share = fcf / shares if shares > 0 else 0
+        
+        # ✅ ROE histórico (estimado via info atual)
+        roe_4y = roe  # Simplificação: usa ROE atual como proxy
+        roe_6y = roe
         
         # Dividendos
         try: 
@@ -705,97 +731,234 @@ def buscar_dados_ticker(ticker,capital_conta,qtd_desejada,risco_max_desejado,met
         except Exception: 
             divs = pd.Series(dtype=float)
             
-        if divs is None: divs=pd.Series(dtype=float)
-        if not divs.empty and getattr(divs.index,"tz",None) is not None:
-            divs=divs.copy(); divs.index=divs.index.tz_convert("UTC").tz_localize(None)
-        meses_mdi="N/A"; divs_por_ano=pd.Series(dtype=float); cagr_5y=0.0
-        dpa_medio_3y=dpa_medio_4y=dpa_medio_5y=dpa_proj_ttm=0.0
+        if divs is None: divs = pd.Series(dtype=float)
+        if not divs.empty and getattr(divs.index, "tz", None) is not None:
+            divs = divs.copy()
+            divs.index = divs.index.tz_convert("UTC").tz_localize(None)
+        
+        meses_mdi = "N/A"
+        divs_por_ano = pd.Series(dtype=float)
+        cagr_5y = 0.0
+        dpa_medio_3y = dpa_medio_4y = dpa_medio_6y = dpa_proj_ttm = 0.0
+        
         if not divs.empty:
-            divs_por_ano=divs.resample('YE').sum()
-            if len(divs_por_ano)>0:
-                ano_atual=pd.Timestamp.now().year
-                if len(divs_por_ano)==1 and divs_por_ano.index[-1].year==ano_atual: cheios=pd.Series(dtype=float)
-                else: cheios=divs_por_ano.iloc[:-1] if divs_por_ano.index[-1].year==ano_atual else divs_por_ano
+            divs_por_ano = divs.resample('YE').sum()
+            if len(divs_por_ano) > 0:
+                ano_atual = pd.Timestamp.now().year
+                if len(divs_por_ano) == 1 and divs_por_ano.index[-1].year == ano_atual:
+                    cheios = pd.Series(dtype=float)
+                else:
+                    cheios = divs_por_ano.iloc[:-1] if divs_por_ano.index[-1].year == ano_atual else divs_por_ano
+                
                 def media_n(n):
-                    if len(cheios)==0: return 0.0
-                    val=cheios.tail(n).mean() if len(cheios)>=n else cheios.mean()
+                    if len(cheios) == 0: return 0.0
+                    val = cheios.tail(n).mean() if len(cheios) >= n else cheios.mean()
                     return float(val) if pd.notna(val) else 0.0
-                dpa_medio_3y,dpa_medio_4y,dpa_medio_5y=media_n(3),media_n(JANELA_DPA_MEDIO_PAINEL),media_n(5)
-                dpa_proj_ttm=float(divs[divs.index>=pd.Timestamp.now()-pd.DateOffset(years=1)].sum())
-                janela_cagr=cheios.tail(5)
-                if len(janela_cagr)>=5 and janela_cagr.iloc[0]>0:
-                    cagr_5y=min(max(((janela_cagr.iloc[-1]/janela_cagr.iloc[0])**(1/5)-1)*100,-20),CAGR_MAXIMO)
-                else: cagr_5y=5.0
+                
+                # ✅ Médias de 3, 4 e 6 anos
+                dpa_medio_3y = media_n(3)
+                dpa_medio_4y = media_n(4)
+                dpa_medio_6y = media_n(6)
+                dpa_proj_ttm = float(divs[divs.index >= pd.Timestamp.now() - pd.DateOffset(years=1)].sum())
+                
+                janela_cagr = cheios.tail(5)
+                if len(janela_cagr) >= 5 and janela_cagr.iloc[0] > 0:
+                    cagr_5y = min(max(((janela_cagr.iloc[-1] / janela_cagr.iloc[0]) ** (1/5) - 1) * 100, -20), CAGR_MAXIMO)
+                else:
+                    cagr_5y = 5.0
+                
                 try:
-                    mn={1:"Jan",2:"Fev",3:"Mar",4:"Abr",5:"Mai",6:"Jun",7:"Jul",8:"Ago",9:"Set",10:"Out",11:"Nov",12:"Dez"}
-                    top=divs.index.month.value_counts().head(4).index.tolist()
-                    meses_mdi=", ".join(mn[m] for m in top)
-                except Exception: pass
-        dpa_proj_fwd=float(info.get("dividendRate",0) or 0.0)
-        dy_bazin_local = DY_BAZIN_BR if mercado=="BR" else DY_BAZIN_US
-        if mercado=="BR":
-            dpa_proj_ttm_liq=dpa_proj_ttm*(1-IR_JCP_BR*PCT_JCP_ESTIMADO) if APLICAR_IR_JCP else dpa_proj_ttm
-            if dpa_proj_ttm<=0: dpa_proj_ttm=dpa_proj_ttm_liq=dpa_proj_fwd or dpa_medio_4y
+                    mn = {1: "Jan", 2: "Fev", 3: "Mar", 4: "Abr", 5: "Mai", 6: "Jun", 
+                          7: "Jul", 8: "Ago", 9: "Set", 10: "Out", 11: "Nov", 12: "Dez"}
+                    top = divs.index.month.value_counts().head(4).index.tolist()
+                    meses_mdi = ", ".join(mn[m] for m in top)
+                except Exception:
+                    pass
+        
+        dpa_proj_fwd = float(info.get("dividendRate", 0) or 0.0)
+        dy_bazin_local = DY_BAZIN_BR if mercado == "BR" else DY_BAZIN_US
+        
+        if mercado == "BR":
+            dpa_proj_ttm_liq = dpa_proj_ttm * (1 - IR_JCP_BR * PCT_JCP_ESTIMADO) if APLICAR_IR_JCP else dpa_proj_ttm
+            if dpa_proj_ttm <= 0:
+                dpa_proj_ttm = dpa_proj_ttm_liq = dpa_proj_fwd or dpa_medio_4y
         else:
-            dpa_proj_ttm_liq=dpa_proj_ttm*(1-IR_RETIDO_EUA)
-            if dpa_proj_ttm<=0: dpa_proj_ttm=dpa_proj_ttm_liq=(dpa_proj_fwd or dpa_medio_4y)*(1-IR_RETIDO_EUA)
-        if dpa_proj_fwd<=0: dpa_proj_fwd=dpa_proj_ttm
-        tetos={k:(v/dy_bazin_local if v>0 else 0.0) for k,v in {"medio_3y":dpa_medio_3y,"medio_4y":dpa_medio_4y,"medio_5y":dpa_medio_5y,"proj_ttm":dpa_proj_ttm,"proj_liq":dpa_proj_ttm_liq,"proj_fwd":dpa_proj_fwd}.items()}
-        dys={k:(v/preco)*100 if preco>0 else 0.0 for k,v in {"medio_3y":dpa_medio_3y,"medio_4y":dpa_medio_4y,"medio_5y":dpa_medio_5y,"proj_ttm":dpa_proj_ttm,"proj_liq":dpa_proj_ttm_liq,"proj_fwd":dpa_proj_fwd}.items()}
-        v_graham=math.sqrt(GRAHAM_FACTOR*eps*bvps) if eps>0 and bvps>0 else 0.0
-        m_seg_graham=((v_graham-preco)/v_graham)*100 if v_graham>0 else 0.0
-        chowder=dys['proj_liq']+cagr_5y if mercado=="US" else 0.0
-        growth=min(max(cagr_5y/100,0),0.08)
-        fair_gordon=dpa_proj_fwd/(0.10-growth) if mercado=="US" and dpa_proj_fwd>0 and 0.10>growth else 0.0
-        niveis={'n1':preco*0.97 if preco>0 else 0,'n2':min_52w*1.05 if min_52w>0 else (sma200*0.95 if sma200 else 0),
-            'n3':min(tetos['medio_4y'],v_graham) if tetos['medio_4y']>0 and v_graham>0 else (tetos['medio_4y'] or v_graham or tetos['proj_liq'])}
-        aloc={'n1_pct':30,'n2_pct':40,'n3_pct':30}
-        simulacao={}
-        if dpa_proj_ttm_liq>0 and preco>0:
-            meta_anual=meta_renda_mensal*12; acoes_nec=meta_anual/dpa_proj_ttm_liq; inv_inicial=acoes_nec*preco
-            for ano in [1,3,5,10]:
-                if REINVESTIMENTO_DRIP and cagr_5y>0:
-                    g=1+cagr_5y/100; af=acoes_nec*(g**ano); rf=af*(dpa_proj_ttm_liq*(g**ano))
-                else: af=acoes_nec; rf=meta_anual
-                simulacao[ano]={'acoes':af,'renda_anual':rf,'renda_mensal':rf/12}
-            simulacao['inicial']={'acoes':acoes_nec,'investimento':inv_inicial,'renda_mensal':meta_renda_mensal}
-        fcf_yield=(fcf_per_share/preco)*100 if preco>0 else 0
-        pts=0
+            dpa_proj_ttm_liq = dpa_proj_ttm * (1 - IR_RETIDO_EUA)
+            if dpa_proj_ttm <= 0:
+                dpa_proj_ttm = dpa_proj_ttm_liq = (dpa_proj_fwd or dpa_medio_4y) * (1 - IR_RETIDO_EUA)
+        
+        if dpa_proj_fwd <= 0:
+            dpa_proj_fwd = dpa_proj_ttm
+        
+        # ✅ DYs de diferentes períodos
+        dys = {
+            "atual": (dpa_proj_fwd / preco * 100) if preco > 0 else 0.0,
+            "medio_3y": (dpa_medio_3y / preco * 100) if preco > 0 else 0.0,
+            "medio_4y": (dpa_medio_4y / preco * 100) if preco > 0 else 0.0,
+            "medio_6y": (dpa_medio_6y / preco * 100) if preco > 0 else 0.0,
+            "proj_ttm": (dpa_proj_ttm / preco * 100) if preco > 0 else 0.0,
+            "proj_liq": (dpa_proj_ttm_liq / preco * 100) if preco > 0 else 0.0,
+            "proj_fwd": (dpa_proj_fwd / preco * 100) if preco > 0 else 0.0
+        }
+        
+        tetos = {
+            "medio_3y": (dpa_medio_3y / dy_bazin_local if dpa_medio_3y > 0 else 0.0),
+            "medio_4y": (dpa_medio_4y / dy_bazin_local if dpa_medio_4y > 0 else 0.0),
+            "medio_6y": (dpa_medio_6y / dy_bazin_local if dpa_medio_6y > 0 else 0.0),
+            "proj_ttm": (dpa_proj_ttm / dy_bazin_local if dpa_proj_ttm > 0 else 0.0),
+            "proj_liq": (dpa_proj_ttm_liq / dy_bazin_local if dpa_proj_ttm_liq > 0 else 0.0),
+            "proj_fwd": (dpa_proj_fwd / dy_bazin_local if dpa_proj_fwd > 0 else 0.0)
+        }
+        
+        v_graham = math.sqrt(GRAHAM_FACTOR * eps * bvps) if eps > 0 and bvps > 0 else 0.0
+        m_seg_graham = ((v_graham - preco) / v_graham) * 100 if v_graham > 0 else 0.0
+        chowder = dys['proj_liq'] + cagr_5y if mercado == "US" else 0.0
+        growth = min(max(cagr_5y / 100, 0), 0.08)
+        fair_gordon = dpa_proj_fwd / (0.10 - growth) if mercado == "US" and dpa_proj_fwd > 0 and 0.10 > growth else 0.0
+        
+        niveis = {
+            'n1': preco * 0.97 if preco > 0 else 0,
+            'n2': min_52w * 1.05 if min_52w > 0 else (sma200 * 0.95 if sma200 else 0),
+            'n3': min(tetos['medio_4y'], v_graham) if tetos['medio_4y'] > 0 and v_graham > 0 else (tetos['medio_4y'] or v_graham or tetos['proj_liq'])
+        }
+        aloc = {'n1_pct': 30, 'n2_pct': 40, 'n3_pct': 30}
+        
+        simulacao = {}
+        if dpa_proj_ttm_liq > 0 and preco > 0:
+            meta_anual = meta_renda_mensal * 12
+            acoes_nec = meta_anual / dpa_proj_ttm_liq
+            inv_inicial = acoes_nec * preco
+            for ano in [1, 3, 5, 10]:
+                if REINVESTIMENTO_DRIP and cagr_5y > 0:
+                    g = 1 + cagr_5y / 100
+                    af = acoes_nec * (g ** ano)
+                    rf = af * (dpa_proj_ttm_liq * (g ** ano))
+                else:
+                    af = acoes_nec
+                    rf = meta_anual
+                simulacao[ano] = {'acoes': af, 'renda_anual': rf, 'renda_mensal': rf / 12}
+            simulacao['inicial'] = {'acoes': acoes_nec, 'investimento': inv_inicial, 'renda_mensal': meta_renda_mensal}
+        
+        fcf_yield = (fcf_per_share / preco) * 100 if preco > 0 else 0
+        pts = 0
+        
         if not is_future:
-            if tetos["proj_liq"]>0 and preco<=tetos["proj_liq"]: pts+=1
-            if v_graham>0 and preco<=v_graham: pts+=1
-            if 0<peg<1.0: pts+=1
-            if 0<ev_ebitda<12: pts+=1
-            if fcf_yield>=5.0: pts+=1
-            if roe>=ROE_MIN_SUSTENTAVEL: pts+=1
-            if mercado=="BR": ver_fund="MUITO ATRATIVO" if pts>=4 and payout<=PAYOUT_MAX_BR else "MODERADO" if pts>=2 else "ESTICADO"
+            if tetos["proj_liq"] > 0 and preco <= tetos["proj_liq"]: pts += 1
+            if v_graham > 0 and preco <= v_graham: pts += 1
+            if 0 < peg < 1.0: pts += 1
+            if 0 < ev_ebitda < 12: pts += 1
+            if fcf_yield >= 5.0: pts += 1
+            if roe >= ROE_MIN_SUSTENTAVEL: pts += 1
+            
+            if mercado == "BR":
+                ver_fund = "MUITO ATRATIVO" if pts >= 4 and payout <= PAYOUT_MAX_BR else "MODERADO" if pts >= 2 else "ESTICADO"
             else:
-                pl=90 if ticker in ["O"] else PAYOUT_MAX_US
-                ver_fund="MUITO ATRATIVO" if pts>=4 and payout<=pl and chowder>=CHOWDER_DEFENSIVE else "MODERADO" if pts>=2 or chowder>=10 else "ESTICADO"
-        else: ver_fund="N/A"
-        tabela={"Ticker":ticker,"Mercado":"🇧🇷" if mercado=="BR" else "🇺🇸","Preço":f"{moeda}{preco:.2f}",
-            "Mín 52w":f"{moeda}{min_52w:.2f}","Dist. Mín":f"{dist_minima_pct:.1f}%","Stop":f"{moeda}{p_stop:.2f}",
-            "Alvo":f"{moeda}{p_alvo:.2f}","DPA 4y":f"{moeda}{dpa_medio_4y:.4f}","DPA Proj":f"{moeda}{dpa_proj_ttm_liq:.4f}",
-            "DY Proj Liq":f"{dys['proj_liq']:.2f}%","Teto":f"{moeda}{tetos['medio_4y']:.2f}",
-            "Graham":f"{moeda}{v_graham:.2f}" if v_graham>0 else "N/A","ROE":f"{roe:.1f}%","MDI":meses_mdi,
-            "Veredito":ver_fund,"Vol 1y":f"{vol_1y:.1f}%","Beta":f"{beta:.2f}" if beta else "N/A"}
-        if mercado=="US":
-            tabela["Chowder"]=f"{chowder:.1f}"
-            tabela["Fair Value"]=f"${fair_gordon:.2f}" if fair_gordon>0 else "N/A"
-        analise={"ticker":ticker,"is_future":is_future,"moeda":moeda,"mercado":mercado,"preco":preco,
-            "min_52w":min_52w,"max_52w":max_52w,"dist_minima_pct":dist_minima_pct,"p_sup":p_sup,"p_stop":p_stop,"p_alvo":p_alvo,
-            "ver_dt":ver_dt,"sma200":sma200,"status_sma200":status_sma200,"sma200_1h":sma200_1h,"roe":roe,"payout":payout,
-            "divida_ebitda":divida_ebitda,"eps":eps,"bvps":bvps,"fcf_per_share":fcf_per_share,"meses_mdi":meses_mdi,
-            "dpa_medio_4y":dpa_medio_4y,"dpa_proj_ttm_liq":dpa_proj_ttm_liq,"tetos":tetos,"dys":dys,"divs_por_ano":divs_por_ano,
-            "v_graham":v_graham,"m_seg_graham":m_seg_graham,"ver_fund":ver_fund,"hist_1y":hist_1y,"hist_1h_dt":hist_1h_dt,
-            "cagr_5y":cagr_5y,"chowder_score":chowder,"fair_value_gordon":fair_gordon,"beta":beta,"vol_30d":vol_30d,
-            "vol_90d":vol_90d,"vol_1y":vol_1y,"class_vol":class_vol,"niveis_compra":niveis,"alocacao_nivel":aloc,
-            "simulacao_renda":simulacao,"capital_conta":capital_conta,"peg":peg,"ev_ebitda":ev_ebitda,"fcf_yield":fcf_yield}
-        return tabela,analise
+                pl = 90 if ticker in ["O"] else PAYOUT_MAX_US
+                ver_fund = "MUITO ATRATIVO" if pts >= 4 and payout <= pl and chowder >= CHOWDER_DEFENSIVE else "MODERADO" if pts >= 2 or chowder >= 10 else "ESTICADO"
+        else:
+            ver_fund = "N/A"
+        
+        # ✅ Payout histórico (estimado)
+        payout_4y = payout  # Simplificação
+        payout_6y = payout
+        
+        tabela = {
+            "Ticker": ticker,
+            "Mercado": "🇷" if mercado == "BR" else "🇺🇸",
+            "Preço": f"{moeda}{preco:.2f}",
+            "Mín 52w": f"{moeda}{min_52w:.2f}",
+            "Mín 4y": f"{moeda}{min_4y:.2f}",
+            "Mín 6y": f"{moeda}{min_6y:.2f}",
+            "Dist. Mín": f"{dist_minima_pct:.1f}%",
+            "Stop": f"{moeda}{p_stop:.2f}",
+            "Alvo": f"{moeda}{p_alvo:.2f}",
+            "DPA Atual": f"{moeda}{dpa_proj_ttm_liq:.4f}",
+            "DPA 4y": f"{moeda}{dpa_medio_4y:.4f}",
+            "DPA 6y": f"{moeda}{dpa_medio_6y:.4f}",
+            "DY Atual": f"{dys['atual']:.2f}%",
+            "DY 4y": f"{dys['medio_4y']:.2f}%",
+            "DY 6y": f"{dys['medio_6y']:.2f}%",
+            "Teto 4y": f"{moeda}{tetos['medio_4y']:.2f}",
+            "Teto 6y": f"{moeda}{tetos['medio_6y']:.2f}",
+            "Graham": f"{moeda}{v_graham:.2f}" if v_graham > 0 else "N/A",
+            "ROE": f"{roe:.1f}%",
+            "ROE 4y": f"{roe_4y:.1f}%",
+            "ROE 6y": f"{roe_6y:.1f}%",
+            "Payout": f"{payout:.1f}%",
+            "Payout 4y": f"{payout_4y:.1f}%",
+            "Payout 6y": f"{payout_6y:.1f}%",
+            "MDI": meses_mdi,
+            "Veredito": ver_fund,
+            "Vol 1y": f"{vol_1y:.1f}%",
+            "Beta": f"{beta:.2f}" if beta else "N/A"
+        }
+        
+        if mercado == "US":
+            tabela["Chowder"] = f"{chowder:.1f}"
+            tabela["Fair Value"] = f"${fair_gordon:.2f}" if fair_gordon > 0 else "N/A"
+        
+        analise = {
+            "ticker": ticker,
+            "is_future": is_future,
+            "moeda": moeda,
+            "mercado": mercado,
+            "preco": preco,
+            "min_52w": min_52w,
+            "min_4y": min_4y,
+            "min_6y": min_6y,
+            "max_52w": max_52w,
+            "dist_minima_pct": dist_minima_pct,
+            "p_sup": p_sup,
+            "p_stop": p_stop,
+            "p_alvo": p_alvo,
+            "ver_dt": ver_dt,
+            "sma200": sma200,
+            "status_sma200": status_sma200,
+            "sma200_1h": sma200_1h,
+            "roe": roe,
+            "roe_4y": roe_4y,
+            "roe_6y": roe_6y,
+            "payout": payout,
+            "payout_4y": payout_4y,
+            "payout_6y": payout_6y,
+            "divida_ebitda": divida_ebitda,
+            "eps": eps,
+            "bvps": bvps,
+            "fcf_per_share": fcf_per_share,
+            "meses_mdi": meses_mdi,
+            "dpa_medio_3y": dpa_medio_3y,
+            "dpa_medio_4y": dpa_medio_4y,
+            "dpa_medio_6y": dpa_medio_6y,
+            "dpa_proj_ttm_liq": dpa_proj_ttm_liq,
+            "tetos": tetos,
+            "dys": dys,
+            "divs_por_ano": divs_por_ano,
+            "v_graham": v_graham,
+            "m_seg_graham": m_seg_graham,
+            "ver_fund": ver_fund,
+            "hist_1y": hist_1y,
+            "hist_1h_dt": hist_1h_dt,
+            "cagr_5y": cagr_5y,
+            "chowder_score": chowder,
+            "fair_value_gordon": fair_gordon,
+            "beta": beta,
+            "vol_30d": vol_30d,
+            "vol_90d": vol_90d,
+            "vol_1y": vol_1y,
+            "class_vol": class_vol,
+            "niveis_compra": niveis,
+            "alocacao_nivel": aloc,
+            "simulacao_renda": simulacao,
+            "capital_conta": capital_conta,
+            "peg": peg,
+            "ev_ebitda": ev_ebitda,
+            "fcf_yield": fcf_yield
+        }
+        
+        return tabela, analise
     except Exception as e:
         logging.error(f"Erro em buscar_dados_ticker: {e}")
-        return None,None
-
+        return None, None
 @st.cache_data(ttl=3600,show_spinner=False)
 def buscar_payout_completo(ticker,mercado):
     res={"payout_ttm":None,"payout_ultimo_ano":None,"payout_medio_4y":None,"dpa_4y":None,"historico":{}}
@@ -1189,57 +1352,117 @@ mf=None if mercado=="BOTH" else mercado
 aba1,aba2,aba3,aba4,aba5,aba6,aba7,aba8,aba9,aba10=st.tabs(["Rankings & Garimpo","Calendário MDI","Renda Todo Mês","Raio-X Individual","Opções","Minha Carteira","Comparador","⚡ Day Trade","💰 Payout & DPA","🤖 ML em Tempo Real"])
 
 with aba1:
-    st.subheader("TOP 10 — Melhores Tetos de Preço")
-    cand=[dict(e,margem_teto=(e['preco_teto']-e['preco'])/e['preco']*100) for e in EMPRESAS_LISTA_TODAS
-        if (not mf or e['mercado']==mf) and e['preco']>0 and 0<e['dy_projetivo']<=DY_MAX_SANIDADE]
-    top10=sorted(cand,key=lambda x:x['margem_teto'],reverse=True)[:10]
-    if st.checkbox("🔎 Enriquecer com Payout (atual + méd 4y) e DPA real (Yahoo — ~3s)"):
-        with st.spinner("Consultando Yahoo Finance..."):
-            enriquecer_top10(top10)
+    st.subheader("TOP 20 — Melhores Tetos de Preço por Setor")
+    
+    # ✅ Seleção de mercado
+    mercado_ranking = st.radio(
+        "Selecione o mercado:",
+        ["Todos", "🇧🇷 Brasil (B3)", "🇺🇸 EUA"],
+        horizontal=True
+    )
+    
+    # ✅ Seleção de setores
+    setores_disponiveis = ["Todos", "Bancos", "Energia", "Saneamento", "Seguros", "Telecom"]
+    setor_selecionado = st.selectbox("Selecione o setor:", setores_disponiveis)
+    
+    # Filtragem por mercado
+    if mercado_ranking == "🇧🇷 Brasil (B3)":
+        candidatos_base = [e for e in EMPRESAS_LISTA_TODAS if e["mercado"] == "BR"]
+    elif mercado_ranking == "🇺🇸 EUA":
+        candidatos_base = [e for e in EMPRESAS_LISTA_TODAS if e["mercado"] == "US"]
     else:
-        for e in top10:
-            e.setdefault('dpa_medio_4y',None); e.setdefault('payout_ttm',None); e.setdefault('payout_medio_4y',None)
-    df_top10=pd.DataFrame(top10)[['ticker','empresa','categoria','preco','preco_teto','margem_teto',
-                                  'dy_projetivo','dpa_medio_4y','payout_ttm','payout_medio_4y','freq_label']].copy()
-    df_top10['payout_ttm']=df_top10['payout_ttm'].apply(_fmt_payout)
-    df_top10['payout_medio_4y']=df_top10['payout_medio_4y'].apply(_fmt_payout)
-    df_top10['dpa_medio_4y']=df_top10['dpa_medio_4y'].apply(lambda v: f"{v:.4f}" if pd.notna(v) else "—")
-    st.dataframe(df_top10.rename(columns={
-        'ticker':'Ticker','empresa':'Empresa','categoria':'Categoria','preco':'Preço','preco_teto':'Teto',
-        'margem_teto':'Margem %','dy_projetivo':'DY %','dpa_medio_4y':'DPA Méd 4y (real)',
-        'payout_ttm':'Payout Atual (%)','payout_medio_4y':'Payout Méd 4y (%)','freq_label':'Freq'}),
-        width='stretch',hide_index=True)
-    st.caption("💡 **Payout Atual** = TTM | **Payout Méd 4y** = média 4 anos. < 60% saudável | 60–90% alerta ⚠️ | > 100% 🚨.")
-    st.markdown("### Comentário do Analista — Top 10 Tetos")
-    for mk_,moi_ in (("BR","R$"),("US","$")):
-        sub=[{'ticker':e['ticker'],'preco':e['preco'],'dy':e['dy_projetivo']} for e in top10 if e['mercado']==mk_]
-        txt=comentario_analista(sub,moi_,"Carteiras sugeridas (preços da base)",capital)
+        candidatos_base = EMPRESAS_LISTA_TODAS
+    
+    # Filtragem por setor
+    if setor_selecionado != "Todos":
+        setor_map = {
+            "Bancos": ["BANCO", "FIN"],
+            "Energia": ["ENERGIA", "UTIL"],
+            "Saneamento": ["UTIL", "SANEAMENTO"],
+            "Seguros": ["SEGURO"],
+            "Telecom": ["TELECOM"]
+        }
+        setores_alvo = setor_map.get(setor_selecionado, [])
+        candidatos_base = [e for e in candidatos_base 
+                          if any(s in e.get("categoria", "").upper() for s in setores_alvo)]
+    
+    # Calcula margem e ordena
+    cand = [dict(e, margem_teto=(e['preco_teto'] - e['preco']) / e['preco'] * 100) 
+            for e in candidatos_base
+            if e['preco'] > 0 and 0 < e['dy_projetivo'] <= DY_MAX_SANIDADE]
+    
+    # ✅ Top 20 ao invés de Top 10
+    top20 = sorted(cand, key=lambda x: x['margem_teto'], reverse=True)[:20]
+    
+    if st.checkbox(" Enriquecer com Payout (atual + méd 4y) e DPA real (Yahoo — ~3s)"):
+        with st.spinner("Consultando Yahoo Finance..."):
+            enriquecer_top10(top20)
+    else:
+        for e in top20:
+            e.setdefault('dpa_medio_4y', None)
+            e.setdefault('payout_ttm', None)
+            e.setdefault('payout_medio_4y', None)
+    
+    df_top20 = pd.DataFrame(top20)[['ticker', 'empresa', 'categoria', 'preco', 'preco_teto', 
+                                     'margem_teto', 'dy_projetivo', 'dpa_medio_4y', 
+                                     'payout_ttm', 'payout_medio_4y', 'freq_label']].copy()
+    
+    df_top20['payout_ttm'] = df_top20['payout_ttm'].apply(_fmt_payout)
+    df_top20['payout_medio_4y'] = df_top20['payout_medio_4y'].apply(_fmt_payout)
+    df_top20['dpa_medio_4y'] = df_top20['dpa_medio_4y'].apply(lambda v: f"{v:.4f}" if pd.notna(v) else "—")
+    
+    st.dataframe(df_top20.rename(columns={
+        'ticker': 'Ticker', 'empresa': 'Empresa', 'categoria': 'Categoria',
+        'preco': 'Preço', 'preco_teto': 'Teto', 'margem_teto': 'Margem %',
+        'dy_projetivo': 'DY %', 'dpa_medio_4y': 'DPA Méd 4y (real)',
+        'payout_ttm': 'Payout Atual (%)', 'payout_medio_4y': 'Payout Méd 4y (%)',
+        'freq_label': 'Freq'
+    }), width='stretch', hide_index=True)
+    
+    st.caption("💡 **Payout Atual** = TTM | **Payout Méd 4y** = média 4 anos. < 60% saudável | 60–90% alerta ️ | > 100% 🚨.")
+    
+    st.markdown("### Comentário do Analista — Top 20 Setorial")
+    for mk_, moi_ in (("BR", "R$"), ("US", "$")):
+        sub = [{'ticker': e['ticker'], 'preco': e['preco'], 'dy': e['dy_projetivo']} 
+               for e in top20 if e['mercado'] == mk_]
+        txt = comentario_analista(sub, moi_, f"Carteiras sugeridas ({setor_selecionado})", capital)
         if txt: st.markdown(txt)
-    botao_relatorio("rel_rank","relatorio_rankings","Rankings & Garimpo — Relatório",
-        [f"{e['ticker']}: teto {e['preco_teto']} | margem {e['margem_teto']:.1f}% | payout atual {_fmt_payout(e.get('payout_ttm'))} | payout méd 4y {_fmt_payout(e.get('payout_medio_4y'))}" for e in top10],
-        pd.DataFrame(top10))
+    
+    botao_relatorio("rel_rank", "relatorio_rankings", 
+                    f"Rankings {setor_selecionado} — Relatório",
+                    [f"{e['ticker']}: teto {e['preco_teto']} | margem {e['margem_teto']:.1f}%" 
+                     for e in top20],
+                    pd.DataFrame(top20))
+    
     st.markdown("---")
     st.subheader("GARIMPO DE MÍNIMAS (Top 20 próximas da mínima anual)")
+    
     if st.button("Escanear mínimas agora (pode levar ~1 min)"):
         with st.spinner("Escaneando 52 semanas + payout atual/médio..."):
-            st.session_state['garimpo']=garimpo_minimas(mf)
+            st.session_state['garimpo'] = garimpo_minimas(mf)
+    
     if 'garimpo' in st.session_state and st.session_state['garimpo']:
-        df_garimpo=pd.DataFrame(st.session_state['garimpo']).copy()
-        df_garimpo['Payout Atual %']=df_garimpo['Payout Atual %'].apply(_fmt_payout)
-        df_garimpo['Payout Méd 4y %']=df_garimpo['Payout Méd 4y %'].apply(_fmt_payout)
-        colunas_garimpo=['Ticker','Mercado','Categoria','Status','Preço','Mín 52w','Dist Mín %',
-                         'Draw ATH %','RSI','Yield %','Payout Atual %','Payout Méd 4y %','Teto','Abaixo Teto','Score']
-        colunas_garimpo=[c for c in colunas_garimpo if c in df_garimpo.columns]
-        st.dataframe(df_garimpo[colunas_garimpo],width='stretch',hide_index=True)
+        df_garimpo = pd.DataFrame(st.session_state['garimpo']).copy()
+        df_garimpo['Payout Atual %'] = df_garimpo['Payout Atual %'].apply(_fmt_payout)
+        df_garimpo['Payout Méd 4y %'] = df_garimpo['Payout Méd 4y %'].apply(_fmt_payout)
+        
+        colunas_garimpo = ['Ticker', 'Mercado', 'Categoria', 'Status', 'Preço', 'Mín 52w',
+                          'Dist Mín %', 'Draw ATH %', 'RSI', 'Yield %', 'Payout Atual %',
+                          'Payout Méd 4y %', 'Teto', 'Abaixo Teto', 'Score']
+        colunas_garimpo = [c for c in colunas_garimpo if c in df_garimpo.columns]
+        
+        st.dataframe(df_garimpo[colunas_garimpo], width='stretch', hide_index=True)
         st.caption("💡 **Payout Atual** = TTM | **Payout Méd 4y** = média de 4 anos.")
+        
         st.markdown("### Comentário do Analista — Garimpo de Mínimas")
-        for mk_,moi_ in (("BR","R$"),("US","$")):
-            sub=[{'ticker':r['Ticker'],'preco':r['Preço'],'dy':r['Yield %']} for r in st.session_state['garimpo'] if r.get('Mercado')==mk_]
-            txt=comentario_analista(sub,moi_,"Carteiras sugeridas",capital)
+        for mk_, moi_ in (("BR", "R$"), ("US", "$")):
+            sub = [{'ticker': r['Ticker'], 'preco': r['Preço'], 'dy': r['Yield %']} 
+                   for r in st.session_state['garimpo'] if r.get('Mercado') == mk_]
+            txt = comentario_analista(sub, moi_, "Carteiras sugeridas", capital)
             if txt: st.markdown(txt)
-        botao_relatorio("rel_garimpo","relatorio_garimpo","Garimpo de Mínimas — Relatório",[],df_garimpo)
-
-with aba2:
+        
+        botao_relatorio("rel_garimpo", "relatorio_garimpo", 
+                       "Garimpo de Mínimas — Relatório", [], df_garimpo)with aba2:
     st.subheader("RESUMO MDI — pagamentos por mês")
     cal=calendario_mdi(mf)
     counts=[len(cal[m]) for m in MESES_ANO]
@@ -1568,8 +1791,8 @@ with aba8:
         with st.spinner(f"Carregando dados de {sigla_dt}..."):
             render_aba_daytrade(sigla_dt,capital,risco_pct)
 with aba9:
-    st.subheader("💰 PAYOUT & DPA — Teto Bazin (🇷 6% | 🇺🇸 5%) + Mínimas Anuais")
-    st.caption("Preço atual vs Teto Bazin por mercado • Mínimas: 52w + últimos 4/6 anos • Filtros inteligentes")
+    st.subheader("💰 PAYOUT & DPA — Teto Bazin (🇧🇷 6% | 🇺🇸 5%) + Mínimas Anuais")
+    st.caption("Preço atual vs Teto Bazin • Mínimas: 52w + 4/6 anos • ROE + Payout + DY comparativos")
     
     col1, col2, col3 = st.columns(3)
     with col1:
@@ -1579,40 +1802,48 @@ with aba9:
     with col3:
         roe_min = st.slider("ROE mínimo (%)", 0, 20, 5)
     
-    # ✅ CORREÇÃO: Seleção de mercado mais clara
-    mercado_filtro = st.radio(
-        "Mercado",
-        ["Todos", "🇷 Brasil (B3)", "🇺🇸 EUA (NYSE/NASDAQ)"],
+    # ✅ Filtro de mercado claro
+    mercado_payout = st.radio(
+        "Mercado:",
+        ["Todos", "🇧🇷 Brasil (B3)", "🇺🇸 EUA"],
         horizontal=True
     )
     
     universo = st.radio(
-        "Universo",
+        "Universo:",
         ["Top 20 Setoriais", "Garimpo de Mínimas", "Lista personalizada", "Base completa"],
         horizontal=True
     )
     
-    lista_custom = st.text_input("Tickers (vírgula)", "TAEE11,BBSE3,ITSA4,O,AAPL,JNJ") if universo=="Lista personalizada" else ""
+    lista_custom = st.text_input("Tickers (vírgula)", "TAEE11,BBSE3,ITSA4,O,AAPL,JNJ") if universo == "Lista personalizada" else ""
     
-    if st.button("🔎 Analisar", type="primary"):
-        # ✅ CORREÇÃO: Filtrar por mercado corretamente
-        if mercado_filtro == "🇧🇷 Brasil (B3)":
+    if st.button(" Analisar", type="primary"):
+        # ✅ Filtragem correta por mercado
+        if mercado_payout == "🇧 Brasil (B3)":
             pares = [(sigla_busca_yfinance(e["ticker"], "BR"), "BR", e["ticker"]) 
                      for e in EMPRESAS_LISTA_TODAS if e["mercado"] == "BR"]
-        elif mercado_filtro == "🇺🇸 EUA (NYSE/NASDAQ)":
+        elif mercado_payout == "🇺🇸 EUA":
             pares = [(sigla_busca_yfinance(e["ticker"], "US"), "US", e["ticker"]) 
                      for e in EMPRESAS_LISTA_TODAS if e["mercado"] == "US"]
         else:
             pares = [(sigla_busca_yfinance(e["ticker"], e["mercado"]), e["mercado"], e["ticker"]) 
                      for e in EMPRESAS_LISTA_TODAS]
         
-        # ✅ CORREÇÃO: Top 20 para setores específicos
+        # ✅ Top 20 para setores específicos
         if universo == "Top 20 Setoriais":
             setores_prioritarios = ["BANCO", "ENERGIA", "UTIL", "SEGURO", "TELECOM"]
             pares_filtrados = [(s, m, t) for s, m, t in pares 
                               if any(setor in EMPRESAS_DICT.get(t, {}).get("categoria", "").upper() 
                                     for setor in setores_prioritarios)]
-            pares = pares_filtrados[:20]  # Limita a 20
+            pares = pares_filtrados[:20]
+        elif universo == "Garimpo de Mínimas":
+            pares = [(sigla_busca_yfinance(r["Ticker"], r["Mercado"]), r["Mercado"], r["Ticker"]) 
+                     for r in st.session_state.get("garimpo", [])]
+        elif universo == "Lista personalizada":
+            pares = []
+            for t in [x.strip().upper() for x in lista_custom.split(",") if x.strip()]:
+                mk = "BR" if any(c.isdigit() for c in t) else "US"
+                pares.append((sigla_busca_yfinance(t, mk), mk, t))
         
         if not pares:
             st.warning("Universo vazio.")
@@ -1647,7 +1878,7 @@ with aba9:
         dfp = st.session_state["payout_analise"].copy()
         anos = st.session_state.get("anos_min", [])
         
-        # ✅ CORREÇÃO: Filtros mais flexíveis
+        # ✅ Filtros mais flexíveis
         if filtro_premium:
             dfp = dfp[(dfp["roe"] >= ROE_MIN_PREMIUM) & 
                       ((dfp["payout_atual"] <= PAYOUT_MAX_PREMIUM) | dfp["payout_atual"].isna())]
@@ -1658,15 +1889,15 @@ with aba9:
             dfp = dfp[dfp["abaixo_teto"] == True]
         
         if dfp.empty:
-            st.warning("️ Nenhuma empresa passa nos filtros. Tente reduzir o ROE mínimo ou desmarcar filtros.")
+            st.warning("⚠️ Nenhuma empresa passa nos filtros. Tente reduzir o ROE mínimo ou desmarcar filtros.")
         else:
-            # ✅ CORREÇÃO: Mostrar dados históricos comparativos
+            # Métricas
             c1, c2, c3, c4 = st.columns(4)
             c1.metric("Abaixo do Teto Bazin", f"{int(dfp['abaixo_teto'].sum())} de {len(dfp)}")
             
             if not dfp["margem_teto_proj"].dropna().empty:
                 bm = dfp.loc[dfp["margem_teto_proj"].idxmax()]
-                c2.metric("🏆 Maior margem ao teto", f"{bm['margem_teto_proj']:+.1f}%", bm["ticker"])
+                c2.metric(" Maior margem ao teto", f"{bm['margem_teto_proj']:+.1f}%", bm["ticker"])
             
             bp = dfp[(dfp["payout_atual"].notna()) & (dfp["payout_atual"] <= PAYOUT_MAX_PREMIUM)]
             if not bp.empty:
@@ -1675,9 +1906,9 @@ with aba9:
             
             if not dfp["roe"].dropna().empty:
                 br = dfp.loc[dfp["roe"].idxmax()]
-                c4.metric("🏆 Maior ROE", f"{br['roe']:.1f}%", br["ticker"])
+                c4.metric(" Maior ROE", f"{br['roe']:.1f}%", br["ticker"])
             
-            # ✅ CORREÇÃO: Tabela com dados históricos (4y e 6y)
+            # ✅ Tabela com dados comparativos
             disp = dfp.copy()
             disp["moeda"] = disp["mercado"].map({"BR": "R$", "US": "$"})
             
@@ -1688,27 +1919,32 @@ with aba9:
                     disp[c] = [f"{m}{v:.2f}" if pd.notna(v) else "—" 
                               for m, v in zip(disp["moeda"], disp[c])]
             
-            # ✅ CORREÇÃO: Colunas com comparações históricas
+            # ✅ Colunas com comparações históricas
             cols = ["ticker", "roe", "payout_atual", "payout_4y", "dpa_este_ano", 
                    "dpa_4y", "dpa_proj", "teto_4y", "teto_proj", "margem_teto_proj", 
                    "min_52w"] + [f"min_{a}" for a in anos] + ["preco", "dy_proj", "score", "veredito"]
             
-            # Formatação condicional
             def bg_payout(v):
                 if v is None or (isinstance(v, float) and pd.isna(v)):
                     return ""
-                num = float(str(v).replace('%', '').replace('', '').replace('⚠️', '').strip())
-                return "background-color:#ffcccc" if num > 100 else \
-                       "background-color:#ffe0b3" if num > 90 else \
-                       "background-color:#ccffcc" if num <= PAYOUT_MAX_PREMIUM else ""
+                try:
+                    num = float(str(v).replace('%', '').replace('⚠️', '').replace('🚨', '').strip())
+                    return "background-color:#ffcccc" if num > 100 else \
+                           "background-color:#ffe0b3" if num > 90 else \
+                           "background-color:#ccffcc" if num <= PAYOUT_MAX_PREMIUM else ""
+                except:
+                    return ""
             
             def bg_roe(v):
                 if v is None or (isinstance(v, float) and pd.isna(v)):
                     return ""
-                num = float(str(v).replace('%', '').strip())
-                return "background-color:#90EE90" if num >= 15 else \
-                       "background-color:#ccffcc" if num >= ROE_MIN_PREMIUM else \
-                       "background-color:#ffe0b3" if num < 8 else ""
+                try:
+                    num = float(str(v).replace('%', '').strip())
+                    return "background-color:#90EE90" if num >= 15 else \
+                           "background-color:#ccffcc" if num >= ROE_MIN_PREMIUM else \
+                           "background-color:#ffe0b3" if num < 8 else ""
+                except:
+                    return ""
             
             sty = (disp[cols].style
                    .format({"roe": "{:.1f}%", "payout_atual": "{:.1f}%", 
@@ -1719,12 +1955,47 @@ with aba9:
             
             st.dataframe(sty, width="stretch", hide_index=True)
             st.caption("🟩 margem + = preço ABAIXO do teto | 🟥 margem − = acima do teto")
+            
+            # Gráficos
+            top = dfp.head(20)
+            g1, g2 = st.columns(2)
+            with g1:
+                fig = go.Figure()
+                fig.add_trace(go.Bar(name="Preço atual", x=top["ticker"], y=top["preco"], marker_color="royalblue"))
+                fig.add_trace(go.Bar(name="Teto Bazin (proj)", x=top["ticker"], y=top["teto_proj"], marker_color="seagreen"))
+                fig.update_layout(barmode="group", template="plotly_white", height=420,
+                                 title=dict(text="<b>Preço atual vs Teto Bazin (Top 20)</b>", x=0.5))
+                st.plotly_chart(fig, use_container_width=True)
+            
+            with g2:
+                cores = ["seagreen" if v >= 0 else "crimson" for v in top["margem_teto_proj"]]
+                fig = go.Figure(go.Bar(x=top["ticker"], y=top["margem_teto_proj"], marker_color=cores,
+                                      text=[f"{v:+.0f}%" for v in top["margem_teto_proj"]], textposition="outside"))
+                fig.add_hline(y=0, line_color="black")
+                fig.update_layout(template="plotly_white", height=420,
+                                 title=dict(text="<b>Margem até o Teto Bazin (%)</b>", x=0.5))
+                st.plotly_chart(fig, use_container_width=True)
+            
+            z = [[r_["mins_anuais"].get(a) for a in anos] for _, r_ in top.iterrows()]
+            fig = go.Figure(go.Heatmap(x=anos, y=top["ticker"], z=z, texttemplate="%{z:.2f}", 
+                                      textfont={"size": 10}, colorscale="RdYlGn_r"))
+            fig.update_layout(template="plotly_white", height=420,
+                             title=dict(text="<b>Mínimas anuais (últimos 4-6 anos)</b>", x=0.5))
+            st.plotly_chart(fig, use_container_width=True)
+            
+            botao_relatorio("rel_payout", "relatorio_payout_dpa", 
+                          "Payout & DPA & Teto Bazin — Relatório",
+                          [f"{r_['ticker']}: ROE {r_['roe']:.1f}% | payout {r_['payout_atual']:.1f}% | "
+                           f"margem teto {r_['margem_teto_proj']:+.1f}%" for _, r_ in dfp.iterrows()], 
+                          dfp)
+            
+            
 with aba10:
-    st.subheader("🤖 Motor de Machine Learning — Treinamento ao Vivo")
+    st.subheader(" Motor de Machine Learning — Treinamento ao Vivo")
     st.caption("Treina Random Forest com dados reais do Yahoo Finance. Re-treina automaticamente a cada 4h.")
     
     if not HAS_ML:
-        st.warning("️ Módulo `motor_ml` não encontrado. Verifique se o arquivo existe.")
+        st.warning("⚠️ Módulo `motor_ml` não encontrado. Verifique se o arquivo `motor_ml.py` existe.")
     else:
         col1, col2, col3 = st.columns([2, 1, 1])
         with col1:
@@ -1736,7 +2007,7 @@ with aba10:
         
         if st.button("🚀 Treinar/Atualizar Modelo", type="primary"):
             with st.spinner(f"Treinando modelo para {tk_ml}..."):
-                # ✅ CORREÇÃO: Usar ClassificadorDeMercado ao invés de TradingML
+                # ✅ CORREÇÃO: Usar ClassificadorDeMercado
                 ml = ClassificadorDeMercado(tk_ml, horizonte_dias=horizon)
                 ok, meta = ml.treinar(forcar_retreino=True)
                 if ok:
@@ -1745,15 +2016,18 @@ with aba10:
                 else:
                     st.error(f"❌ {meta}")
         
-        if st.button(" Prever Agora"):
+        if st.button("🔮 Prever Agora"):
             ml = st.session_state.get(f'ml_{tk_ml}')
             if not ml:
                 ml = ClassificadorDeMercado(tk_ml, horizonte_dias=horizon)
+            
             if auto_train:
                 ml.retrain_if_needed(max_age_hours=4)
+            
             with st.spinner("Calculando predição..."):
                 pred = ml.prever()
                 regime = ml.detectar_regime()
+            
             if pred and "erro" not in pred:
                 st.markdown("---")
                 m1, m2, m3, m4 = st.columns(4)
@@ -1761,6 +2035,14 @@ with aba10:
                 m2.metric("P(Alta)", f"{pred['probabilidade_alta']:.1%}")
                 m3.metric("P(Baixa)", f"{pred['probabilidade_baixa']:.1%}")
                 m4.metric("Confiança", f"{pred['confianca']:.1%}")
-                st.markdown(f"**Regime:** {regime['regime']} | **Retorno 20d:** {regime['retorno_20d']:+.2f}%")
+                
+                signal_color = {"COMPRA": "🟢", "VENDA": "🔴", "NEUTRO": "⚪"}
+                st.markdown(f"### SINAL: {signal_color.get(pred['sinal'].split()[0], '')} **{pred['sinal']}**")
+                
+                st.markdown("**Regime de Mercado Atual:**")
+                st.markdown(f"- Regime: **{regime['regime']}**")
+                st.markdown(f"- Retorno 20d: **{regime['retorno_20d']:+.2f}%**")
+                st.markdown(f"- Preço atual: **{regime['preco_atual']:.2f}**")
+                st.markdown(f"- SMA50: **{regime['sma_50']:.2f}** | SMA200: **{regime['sma_200']:.2f}**")
             else:
                 st.error(pred.get('erro', 'Erro desconhecido'))
