@@ -1935,7 +1935,7 @@ with aba10:
     st.caption("Treina Random Forest com dados reais do Yahoo Finance. Re-treina automaticamente a cada 4h.")
     
     if not HAS_ML:
-        st.warning("️ Módulo `motor_ml` não encontrado. Verifique se o arquivo `motor_ml.py` existe.")
+        st.warning("⚠️ Módulo `motor_ml` não encontrado. Verifique se o arquivo `motor_ml.py` existe.")
     else:
         col1, col2, col3 = st.columns([2, 1, 1])
         with col1:
@@ -1948,12 +1948,16 @@ with aba10:
         if st.button("🚀 Treinar/Atualizar Modelo", type="primary"):
             with st.spinner(f"Treinando modelo para {tk_ml}..."):
                 ml = ClassificadorDeMercado(tk_ml, horizonte_dias=horizon)
-                ok, meta = ml.treinar(forcar_retreino=True)
-                if ok:
-                    st.success(f"✅ Treinado! Acurácia: {meta['acuracia']:.1%} | Amostras: {meta['amostras']}")
-                    st.session_state[f'ml_{tk_ml}'] = ml
+                ok, resultado = ml.treinar(forcar_retreino=True)
+            
+            if ok:
+                if 'acuracia' in resultado:
+                    st.success(f"✅ Treinado! Acurácia: {resultado['acuracia']:.1%} | Amostras: {resultado['amostras']}")
                 else:
-                    st.error(f"❌ {meta}")
+                    st.success(f"✅ {resultado.get('mensagem', 'Modelo carregado!')}")
+                st.session_state[f'ml_{tk_ml}'] = ml
+            else:
+                st.error(f"❌ {resultado.get('erro', 'Erro desconhecido')}")
         
         if st.button("🔮 Prever Agora"):
             ml = st.session_state.get(f'ml_{tk_ml}')
@@ -1975,7 +1979,7 @@ with aba10:
                 m3.metric("P(Baixa)", f"{pred['probabilidade_baixa']:.1%}")
                 m4.metric("Confiança", f"{pred['confianca']:.1%}")
                 
-                signal_color = {"COMPRA": "", "VENDA": "🔴", "NEUTRO": "⚪"}
+                signal_color = {"COMPRA": "🟢", "VENDA": "🔴", "NEUTRO": ""}
                 st.markdown(f"### SINAL: {signal_color.get(pred['sinal'].split()[0], '')} **{pred['sinal']}**")
                 
                 st.markdown("**Regime de Mercado Atual:**")
