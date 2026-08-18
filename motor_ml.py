@@ -82,60 +82,60 @@ class ClassificadorDeMercado:
         except Exception:
             return pd.DataFrame()
 
-    def treinar(self, forcar_retreino: bool = False) -> tuple[bool, str]:
-        """Treina o modelo e o salva em disco."""
-        if self.caminho_modelo.exists() and not forcar_retreino:
-            self.carregar()
-            return True, "Modelo carregado do cache."
+    def treinar(self, forcar_retreino: bool = False) -> tuple[bool, dict]:
+    """Treina o modelo e o salva em disco."""
+    if self.caminho_modelo.exists() and not forcar_retreino:
+        self.carregar()
+        return True, {"mensagem": "Modelo carregado do cache.", **self.metricas_treino}
 
-        dados = self.buscar_dados()
-        if dados.empty or len(dados) < 250:
-            return False, "Dados históricos insuficientes para treinamento."
+    dados = self.buscar_dados()
+    if dados.empty or len(dados) < 250:
+        return False, {"erro": "Dados históricos insuficientes para treinamento."}
 
-        # Engenharia de atributos e rótulos
-        x_bruto = PreparadorDeDados.calcular_atributos(dados)
-        y = PreparadorDeDados.criar_rotulo_direcao(dados, self.horizonte_dias)
-        
-        # Alinhamento dos índices após dropna
-        dados_comuns = x_bruto.index.intersection(y.index)
-        x = x_bruto.loc[dados_comuns]
-        y = y.loc[dados_comuns]
-        
-        if len(x) < 200:
-            return False, "Amostras válidas insuficientes após limpeza."
+    # Engenharia de atributos e rótulos
+    x_bruto = PreparadorDeDados.calcular_atributos(dados)
+    y = PreparadorDeDados.criar_rotulo_direcao(dados, self.horizonte_dias)
+    
+    # Alinhamento dos índices após dropna
+    dados_comuns = x_bruto.index.intersection(y.index)
+    x = x_bruto.loc[dados_comuns]
+    y = y.loc[dados_comuns]
+    
+    if len(x) < 200:
+        return False, {"erro": f"Amostras válidas insuficientes após limpeza: {len(x)}"}
 
-        self.nomes_atributos = list(x.columns)
-        
-        # Divisão Treino/Teste (80/20)
-        limite_treino = int(len(x) * 0.8)
-        x_treino, x_teste = x.iloc[:limite_treino], x.iloc[limite_treino:]
-        y_treino, y_teste = y.iloc[:limite_treino], y.iloc[limite_treino:]
+    self.nomes_atributos = list(x.columns)
+    
+    # Divisão Treino/Teste (80/20)
+    limite_treino = int(len(x) * 0.8)
+    x_treino, x_teste = x.iloc[:limite_treino], x.iloc[limite_treino:]
+    y_treino, y_teste = y.iloc[:limite_treino], y.iloc[limite_treino:]
 
-        # Padronização (Scaler) e Modelo (Random Forest)
-        self.scaler = StandardScaler()
-        x_treino_padronizado = self.scaler.fit_transform(x_treino)
-        x_teste_padronizado = self.scaler.transform(x_teste)
+    # Padronização (Scaler) e Modelo (Random Forest)
+    self.scaler = StandardScaler()
+    x_treino_padronizado = self.scaler.fit_transform(x_treino)
+    x_teste_padronizado = self.scaler.transform(x_teste)
 
-        self.modelo = RandomForestClassifier(
-            n_estimators=100, max_depth=5, random_state=42, class_weight='balanced'
-        )
-        self.modelo.fit(x_treino_padronizado, y_treino)
+    self.modelo = RandomForestClassifier(
+        n_estimators=100, max_depth=5, random_state=42, class_weight='balanced'
+    )
+    self.modelo.fit(x_treino_padronizado, y_treino)
 
-        # Avaliação
-        acuracia = accuracy_score(y_teste, self.modelo.predict(x_teste_padronizado))
-        self.metricas_treino = {
-            "acuracia": float(acuracia),
-            "amostras": int(len(x)),
-            "data_treino": datetime.now().strftime("%Y-%m-%d %H:%M")
-        }
+    # Avaliação
+    acuracia = accuracy_score(y_teste, self.modelo.predict(x_teste_padronizado))
+    self.metricas_treino = {
+        "acuracia": float(acuracia),
+        "amostras": int(len(x)),
+        "data_treino": datetime.now().strftime("%Y-%m-%d %H:%M")
+    }
 
-        # Salvamento
-        joblib.dump(self.modelo, self.caminho_modelo)
-        joblib.dump(self.scaler, self.caminho_scaler)
-        joblib.dump(self.metricas_treino, DIRETORIO_CACHE / f"{self.ticker}_metricas.joblib")
+    # Salvamento
+    joblib.dump(self.modelo, self.caminho_modelo)
+    joblib.dump(self.scaler, self.caminho_scaler)
+    joblib.dump(self.metricas_treino, DIRETORIO_CACHE / f"{self.ticker}_metricas.joblib")
 
-        return True, f"Treinado com sucesso! Acurácia: {acuracia:.1%}"
-
+    return True, self.metricas_treino.copy()
+    
     def carregar(self) -> bool:
         if self.caminho_modelo.exists():
             self.modelo = joblib.load(self.caminho_modelo)
