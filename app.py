@@ -1351,11 +1351,11 @@ aba1, aba2, aba3, aba4, aba5, aba6, aba7, aba8, aba9, aba10 = st.tabs(["Rankings
 with aba1:
     st.subheader("TOP 20 — Melhores Tetos de Preço por Setor")
     
-    mercado_ranking = st.radio("Selecione o mercado:", ["Todos", "🇷 Brasil (B3)", "🇸 EUA"], horizontal=True)
+    mercado_ranking = st.radio("Selecione o mercado:", ["Todos", "🇧🇷 Brasil (B3)", "🇺🇸 EUA"], horizontal=True)
     setores_disponiveis = ["Todos", "Bancos", "Energia", "Saneamento", "Seguros", "Telecom"]
     setor_selecionado = st.selectbox("Selecione o setor:", setores_disponiveis)
     
-    if mercado_ranking == "🇧🇷 Brasil (B3)":
+    if mercado_ranking == "🇧 Brasil (B3)":
         candidatos_base = [e for e in EMPRESAS_LISTA_TODAS if e["mercado"] == "BR"]
     elif mercado_ranking == "🇺🇸 EUA":
         candidatos_base = [e for e in EMPRESAS_LISTA_TODAS if e["mercado"] == "US"]
@@ -1381,32 +1381,42 @@ with aba1:
     if st.checkbox("🔎 Enriquecer com Payout (atual + méd 4y) e DPA real (Yahoo — ~3s)"):
         with st.spinner("Consultando Yahoo Finance..."):
             enriquecer_top10(top20)
-    else:
-        for e in top20:
-            e.setdefault('dpa_medio_4y', None)
-            e.setdefault('payout_ttm', None)
-            e.setdefault('payout_medio_4y', None)
-
+    
     for e in top20:
+        e.setdefault('dpa_medio_4y', None)
+        e.setdefault('payout_ttm', None)
+        e.setdefault('payout_medio_4y', None)
         e.setdefault('freq_label', e.get('frequencia', 'N/D'))
+        e.setdefault('ticker', 'N/D')
+        e.setdefault('empresa', 'N/D')
+        e.setdefault('categoria', 'N/D')
+        e.setdefault('preco', 0.0)
+        e.setdefault('preco_teto', 0.0)
+        e.setdefault('margem_teto', 0.0)
+        e.setdefault('dy_projetivo', 0.0)
 
-    df_top20 = pd.DataFrame(top20)[['ticker', 'empresa', 'categoria', 'preco', 'preco_teto', 
-                                     'margem_teto', 'dy_projetivo', 'dpa_medio_4y', 
-                                     'payout_ttm', 'payout_medio_4y', 'freq_label']].copy()
+    try:
+        df_top20 = pd.DataFrame(top20)[['ticker', 'empresa', 'categoria', 'preco', 'preco_teto', 
+                                         'margem_teto', 'dy_projetivo', 'dpa_medio_4y', 
+                                         'payout_ttm', 'payout_medio_4y', 'freq_label']].copy()
 
-    df_top20['payout_ttm'] = df_top20['payout_ttm'].apply(_fmt_payout)
-    df_top20['payout_medio_4y'] = df_top20['payout_medio_4y'].apply(_fmt_payout)
-    df_top20['dpa_medio_4y'] = df_top20['dpa_medio_4y'].apply(lambda v: f"{v:.4f}" if pd.notna(v) else "—")
-    
-    st.dataframe(df_top20.rename(columns={
-        'ticker': 'Ticker', 'empresa': 'Empresa', 'categoria': 'Categoria',
-        'preco': 'Preço', 'preco_teto': 'Teto', 'margem_teto': 'Margem %',
-        'dy_projetivo': 'DY %', 'dpa_medio_4y': 'DPA Méd 4y (real)',
-        'payout_ttm': 'Payout Atual (%)', 'payout_medio_4y': 'Payout Méd 4y (%)',
-        'freq_label': 'Freq'
-    }), width='stretch', hide_index=True)
-    
-    st.caption("💡 **Payout Atual** = TTM | **Payout Méd 4y** = média 4 anos. < 60% saudável | 60–90% alerta ️ | > 100% 🚨.")
+        df_top20['payout_ttm'] = df_top20['payout_ttm'].apply(_fmt_payout)
+        df_top20['payout_medio_4y'] = df_top20['payout_medio_4y'].apply(_fmt_payout)
+        df_top20['dpa_medio_4y'] = df_top20['dpa_medio_4y'].apply(lambda v: f"{v:.4f}" if pd.notna(v) else "—")
+        
+        st.dataframe(df_top20.rename(columns={
+            'ticker': 'Ticker', 'empresa': 'Empresa', 'categoria': 'Categoria',
+            'preco': 'Preço', 'preco_teto': 'Teto', 'margem_teto': 'Margem %',
+            'dy_projetivo': 'DY %', 'dpa_medio_4y': 'DPA Méd 4y (real)',
+            'payout_ttm': 'Payout Atual (%)', 'payout_medio_4y': 'Payout Méd 4y (%)',
+            'freq_label': 'Freq'
+        }), width='stretch', hide_index=True)
+        
+        st.caption("💡 **Payout Atual** = TTM | **Payout Méd 4y** = média 4 anos. < 60% saudável | 60–90% alerta ️ | > 100% 🚨.")
+        
+    except Exception as ex:
+        st.error(f"Erro ao processar dados: {ex}")
+        st.write("Debug - Primeiros itens:", top20[:2] if top20 else "Lista vazia")
     
     st.markdown("### Comentário do Analista — Top 20 Setorial")
     for mk_, moi_ in (("BR", "R$"), ("US", "$")):
@@ -1444,7 +1454,7 @@ with aba1:
             if txt: st.markdown(txt)
         
         botao_relatorio("rel_garimpo", "relatorio_garimpo", "Garimpo de Mínimas — Relatório", [], df_garimpo)
-
+        
 with aba2:
     st.subheader("RESUMO MDI — pagamentos por mês")
     cal = calendario_mdi(mf)
