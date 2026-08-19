@@ -961,17 +961,17 @@ def buscar_dados_ticker(ticker, capital_conta, qtd_desejada, risco_max_desejado,
         logging.error(f"Erro em buscar_dados_ticker: {e}")
         return None, None
 
-# [Funções buscar_payout_completo, enriquecer_top10, _buscar_payout_paralelo, analisar_payout_dpa, score_payout, veredito_payout, garimpo_minimas, _sanear_nome_sheet, botao_relatorio, _melhor_combo, comentario_analista, md_radar, md_estrategia, md_bear_bull, md_simulador, md_parecer_recomendacao mantidas exatamente como no seu código original]
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def buscar_payout_completo(ticker, mercado):
-    res = {"payout_ttm": None, "payout_ultimo_ano": None, "payout_medio_4y": None, "dpa_4y": None, "historico": {}}
+    res = {"payout_ttm": None, "payout_ultimo_ano": None, "payout_medio_6y": None, "dpa_6y": None, "historico": {}}
     try:
         sigla = sigla_busca_yfinance(ticker, mercado)
         asset = yf.Ticker(sigla)
         info = asset.info or {}
         pt = info.get("payoutRatio", None)
         res["payout_ttm"] = float(pt) * 100 if pt is not None else None
+        
         divs = asset.dividends
         dpa_ano = pd.Series(dtype=float)
         if divs is not None and not divs.empty:
@@ -981,7 +981,9 @@ def buscar_payout_completo(ticker, mercado):
             ano_atual = pd.Timestamp.now().year
             cheios = dpa_ano.iloc[:-1] if (len(dpa_ano) > 1 and dpa_ano.index[-1].year == ano_atual) else dpa_ano
             if not cheios.empty:
-                res["dpa_4y"] = float(cheios.tail(4).mean()) if len(cheios) >= 4 else float(cheios.mean())
+                # ✅ MUDANÇA: Média dos últimos 6 anos
+                res["dpa_6y"] = float(cheios.tail(6).mean()) if len(cheios) >= 6 else float(cheios.mean())
+        
         eps_ano = pd.Series(dtype=float)
         try:
             fin = asset.income_stmt
@@ -993,33 +995,37 @@ def buscar_payout_completo(ticker, mercado):
                         eps_ano = row.groupby(row.index).last()
                         break
         except Exception: pass
+        
         if not dpa_ano.empty and not eps_ano.empty:
-            anos = sorted([a for a in set(dpa_ano.index.year) & set(eps_ano.index)
-                         if a < pd.Timestamp.now().year], reverse=True)
+            anos = sorted([a for a in set(dpa_ano.index.year) & set(eps_ano.index) if a < pd.Timestamp.now().year], reverse=True)
             hist = {}
-            for a_ in anos[:6]:
+            for a_ in anos[:6]: 
                 e = float(eps_ano.loc[a_]); d = float(dpa_ano[dpa_ano.index.year == a_].sum())
                 if e > 0: hist[a_] = round(d / e * 100, 1)
             res["historico"] = hist
             vals = list(hist.values())
             if vals:
                 res["payout_ultimo_ano"] = vals[0]
-                res["payout_medio_4y"] = round(sum(vals[:4]) / len(vals[:4]), 1)
+                res["payout_medio_6y"] = round(sum(vals[:6]) / len(vals[:6]), 1)
     except Exception: pass
     return res
-
+    
 def enriquecer_top10(top10):
     def _fetch(e):
         try:
-            info = buscar_info_ativo(sigla_busca_yfinance(e["ticker"], e["mercado"]))
-            e["payout_ttm"] = info.get("payoutRatio", 0) * 100 if info.get("payoutRatio") else None
-            e["dpa_medio_4y"] = info.get("dividendRate", 0)
+            # ✅ Agora usa a função completa que busca o histórico de 6 anos corretamente
+            r = buscar_payout_completo(e["ticker"], e["mercado"])
+            e["payout_ttm"] = r["payout_ttm"]
+            e["payout_medio_6y"] = r["payout_medio_6y"]
+            e["dpa_medio_6y"] = r["dpa_6y"]
         except:
             e["payout_ttm"] = None
-            e["dpa_medio_4y"] = None
-    with ThreadPoolExecutor(max_workers=3) as ex:
+            e["payout_medio_6y"] = None
+            e["dpa_medio_6y"] = None
+    
+    with ThreadPoolExecutor(max_workers=5) as ex:
         list(ex.map(_fetch, top10))
-
+        
 def _buscar_payout_paralelo(pares):
     if not pares: return []
     with ThreadPoolExecutor(max_workers=8) as ex:
@@ -1384,15 +1390,15 @@ with aba1:
     
     top20 = sorted(cand, key=lambda x: x['margem_teto'], reverse=True)[:20]
     
-    # ✅ TEXTO DO CHECKBOX ATUALIZADO
     if st.checkbox("🔎 Enriquecer com Payout (atual + médio dos últimos 6 anos) e DPA projetivo atuais + médio dos últimos 6 anos"):
         with st.spinner("Consultando Yahoo Finance..."):
             enriquecer_top10(top20)
     
+        # ✅ Garante que todos os dicionários tenham as chaves de 6 anos
     for e in top20:
-        e.setdefault('dpa_medio_4y', None)
+        e.setdefault('dpa_medio_6y', None)
         e.setdefault('payout_ttm', None)
-        e.setdefault('payout_medio_4y', None)
+        e.setdefault('payout_medio_6y', None)
         e.setdefault('freq_label', e.get('frequencia', 'N/D'))
         e.setdefault('ticker', 'N/D')
         e.setdefault('empresa', 'N/D')
@@ -1404,22 +1410,22 @@ with aba1:
 
     try:
         df_top20 = pd.DataFrame(top20)[['ticker', 'empresa', 'categoria', 'preco', 'preco_teto', 
-                                         'margem_teto', 'dy_projetivo', 'dpa_medio_4y', 
-                                         'payout_ttm', 'payout_medio_4y', 'freq_label']].copy()
+                                         'margem_teto', 'dy_projetivo', 'dpa_medio_6y', 
+                                         'payout_ttm', 'payout_medio_6y', 'freq_label']].copy()
 
         df_top20['payout_ttm'] = df_top20['payout_ttm'].apply(_fmt_payout)
-        df_top20['payout_medio_4y'] = df_top20['payout_medio_4y'].apply(_fmt_payout)
-        df_top20['dpa_medio_4y'] = df_top20['dpa_medio_4y'].apply(lambda v: f"{v:.4f}" if pd.notna(v) else "—")
+        df_top20['payout_medio_6y'] = df_top20['payout_medio_6y'].apply(_fmt_payout)
+        df_top20['dpa_medio_6y'] = df_top20['dpa_medio_6y'].apply(lambda v: f"{v:.4f}" if pd.notna(v) else "—")
         
         st.dataframe(df_top20.rename(columns={
             'ticker': 'Ticker', 'empresa': 'Empresa', 'categoria': 'Categoria',
             'preco': 'Preço', 'preco_teto': 'Teto', 'margem_teto': 'Margem %',
-            'dy_projetivo': 'DY %', 'dpa_medio_4y': 'DPA Méd 4y (real)',
-            'payout_ttm': 'Payout Atual (%)', 'payout_medio_4y': 'Payout Méd 4y (%)',
+            'dy_projetivo': 'DY %', 'dpa_medio_6y': 'DPA Méd 6y (real)',
+            'payout_ttm': 'Payout Atual (%)', 'payout_medio_6y': 'Payout Méd 6y (%)',
             'freq_label': 'Freq'
         }), width='stretch', hide_index=True)
         
-        st.caption("💡 **Payout Atual** = TTM | **Payout Méd 4y** = média 4 anos. < 60% saudável | 60–90% alerta ⚠️ | > 100% 🚨.")
+        st.caption("💡 **Payout Atual** = TTM | **Payout Méd 6y** = média 6 anos. < 60% saudável | 60–90% alerta ⚠️ | > 100% 🚨.")
         
     except Exception as ex:
         st.error(f"Erro ao processar dados: {ex}")
