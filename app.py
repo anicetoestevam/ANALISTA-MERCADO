@@ -1161,47 +1161,62 @@ def garimpo_minimas(mercado_filtro):
     resultados = []
     alvos = [(sigla_busca_yfinance(e['ticker'], e['mercado']), e['ticker'], e['mercado'], e['dpa_projetivo'], e['preco_teto'], e['categoria'])
         for e in EMPRESAS_LISTA_TODAS if (not mercado_filtro or e['mercado'] == mercado_filtro) and e['preco'] > 0 and e['dy_projetivo'] > 0]
+    
     for i in range(0, len(alvos), 50):
         lote_info = alvos[i:i + 50]; lote = [t[0] for t in lote_info]
-        try: dados = yf.download(lote, period="1y", interval="1d", group_by='ticker', progress=False, threads=True)
-        except Exception: continue
+        try: 
+            dados = yf.download(lote, period="1y", interval="1d", group_by='ticker', progress=False, threads=True)
+        except Exception: 
+            continue
+            
         for t, tk, mk, dpa_local, teto_local, cat in lote_info:
             try:
                 if isinstance(dados.columns, pd.MultiIndex):
                     if t not in dados.columns.get_level_values(0): continue
                     hist = dados[t]
-                else: hist = dados
+                else: 
+                    hist = dados
+                    
                 if hist.empty or 'Close' not in hist.columns: continue
                 hist = hist.dropna(subset=['Low', 'Close', 'High'])
                 if len(hist) < 20: continue
+                
                 mn52 = float(hist['Low'].min()); mx52 = float(hist['High'].max()); pc = float(hist['Close'].iloc[-1])
                 delta = hist['Close'].diff()
                 ganho = delta.where(delta > 0, 0.0).rolling(14).mean().iloc[-1]
                 perda = (-delta.where(delta < 0, 0.0)).rolling(14).mean().iloc[-1]
                 rsi = 100 - (100 / (1 + ganho / perda)) if perda and perda > 0 else 100.0
                 if pd.isna(rsi): rsi = 50.0
+                
                 draw = ((pc - mx52) / mx52) * 100 if mx52 > 0 else 0.0
                 yld = (dpa_local / pc * 100) if pc > 0 and dpa_local > 0 else 0.0
                 dist = ((pc - mn52) / mn52) * 100 if mn52 > 0 else 0.0
                 score = dist + (rsi / 2) - (yld * 2)
+                
                 if dist < 2.0 and rsi < 40: status = "NO FUNDO"
                 elif dist < 5.0 or rsi < 35: status = "PRÓX. FUNDO"
                 elif dist < 15.0 and rsi < 50: status = "RECUPERANDO"
                 elif draw < -40: status = "EM QUEDA"
                 else: status = "ESTÁVEL"
+                
                 resultados.append({'Ticker': tk, 'Mercado': mk, 'Categoria': cat, 'Status': status, 'Preço': round(pc, 2),
                     'Mín 52w': round(mn52, 2), 'Dist Mín %': round(dist, 1), 'Draw ATH %': round(draw, 1), 'RSI': round(rsi, 1),
                     'Yield %': round(yld, 2), 'Teto': teto_local, 'Abaixo Teto': pc <= teto_local if teto_local > 0 else False, 'Score': round(score, 1)})
-            except Exception: continue
+            except Exception: 
+                continue
+                
     resultados.sort(key=lambda x: x['Score'])
     top20 = resultados[:20]
     pares = [(r['Ticker'], r['Mercado']) for r in top20]
     outs = _buscar_payout_paralelo(pares)
+    
+    # ✅ CORREÇÃO: Agora busca a chave de 6 anos que a função buscar_payout_completo retorna
     for r, o in zip(top20, outs):
         r['Payout Atual %'] = o["payout_ttm"]
-        r['Payout Méd 4y %'] = o["payout_medio_4y"]
+        r['Payout Méd 6y %'] = o["payout_medio_6y"] 
+        
     return top20
-
+    
 def _sanear_nome_sheet(nome):
     nome = re.sub(r'[\\/*?\[\]:]', '', str(nome))
     return (nome[:31] or "Sheet")
@@ -1447,18 +1462,20 @@ with aba1:
         with st.spinner("Escaneando 52 semanas + payout atual/médio..."):
             st.session_state['garimpo'] = garimpo_minimas(mf)
     
-    if 'garimpo' in st.session_state and st.session_state['garimpo']:
+        if 'garimpo' in st.session_state and st.session_state['garimpo']:
         df_garimpo = pd.DataFrame(st.session_state['garimpo']).copy()
         df_garimpo['Payout Atual %'] = df_garimpo['Payout Atual %'].apply(_fmt_payout)
-        df_garimpo['Payout Méd 4y %'] = df_garimpo['Payout Méd 4y %'].apply(_fmt_payout)
+        
+        # ✅ CORREÇÃO: Nome da coluna atualizado para 6y
+        df_garimpo['Payout Méd 6y %'] = df_garimpo['Payout Méd 6y %'].apply(_fmt_payout)
         
         colunas_garimpo = ['Ticker', 'Mercado', 'Categoria', 'Status', 'Preço', 'Mín 52w',
                           'Dist Mín %', 'Draw ATH %', 'RSI', 'Yield %', 'Payout Atual %',
-                          'Payout Méd 4y %', 'Teto', 'Abaixo Teto', 'Score']
+                          'Payout Méd 6y %', 'Teto', 'Abaixo Teto', 'Score'] # ✅ CORREÇÃO AQUI
         colunas_garimpo = [c for c in colunas_garimpo if c in df_garimpo.columns]
         
         st.dataframe(df_garimpo[colunas_garimpo], width='stretch', hide_index=True)
-        st.caption("💡 **Payout Atual** = TTM | **Payout Méd 4y** = média de 4 anos.")
+        st.caption("💡 **Payout Atual** = TTM | **Payout Méd 6y** = média de 6 anos.")
         
         st.markdown("### Comentário do Analista — Garimpo de Mínimas")
         for mk_, moi_ in (("BR", "R$"), ("US", "$")):
@@ -1467,7 +1484,7 @@ with aba1:
             if txt: st.markdown(txt)
         
         botao_relatorio("rel_garimpo", "relatorio_garimpo", "Garimpo de Mínimas — Relatório", [], df_garimpo)
-
+        
 with aba2:
     st.subheader("RESUMO MDI — pagamentos por mês")
     cal = calendario_mdi(mf)
