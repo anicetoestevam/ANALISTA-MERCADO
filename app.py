@@ -1462,15 +1462,15 @@ with aba1:
             st.session_state['garimpo'] = garimpo_minimas(mf)
     
         if 'garimpo' in st.session_state and st.session_state['garimpo']:
-                    df_garimpo = pd.DataFrame(st.session_state['garimpo']).copy()
-                    df_garimpo['Payout Atual %'] = df_garimpo['Payout Atual %'].apply(_fmt_payout)
+                df_garimpo = pd.DataFrame(st.session_state['garimpo']).copy()
+                df_garimpo['Payout Atual %'] = df_garimpo['Payout Atual %'].apply(_fmt_payout)
         
-                    df_garimpo['Payout Méd 6y %'] = df_garimpo['Payout Méd 6y %'].apply(_fmt_payout)
+                df_garimpo['Payout Méd 6y %'] = df_garimpo['Payout Méd 6y %'].apply(_fmt_payout)
         
-                    colunas_garimpo = ['Ticker', 'Mercado', 'Categoria', 'Status', 'Preço', 'Mín 52w',
+                colunas_garimpo = ['Ticker', 'Mercado', 'Categoria', 'Status', 'Preço', 'Mín 52w',
                           'Dist Mín %', 'Draw ATH %', 'RSI', 'Yield %', 'Payout Atual %',
                           'Payout Méd 6y %', 'Teto', 'Abaixo Teto', 'Score'] 
-                    colunas_garimpo = [c for c in colunas_garimpo if c in df_garimpo.columns]
+                colunas_garimpo = [c for c in colunas_garimpo if c in df_garimpo.columns]
         
                 st.dataframe(df_garimpo[colunas_garimpo], width='stretch', hide_index=True)
                 st.caption("💡 **Payout Atual** = TTM | **Payout Méd 6y** = média de 6 anos.")
