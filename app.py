@@ -1210,7 +1210,6 @@ def garimpo_minimas(mercado_filtro):
     pares = [(r['Ticker'], r['Mercado']) for r in top20]
     outs = _buscar_payout_paralelo(pares)
     
-    # ✅ CORREÇÃO: Agora busca a chave de 6 anos que a função buscar_payout_completo retorna
     for r, o in zip(top20, outs):
         r['Payout Atual %'] = o["payout_ttm"]
         r['Payout Méd 6y %'] = o["payout_medio_6y"] 
