@@ -1323,15 +1323,15 @@ def md_parecer_recomendacao(a, vered):
         f"- Longo prazo (MDI): {'✅ COMPRAR via MDI' if vered == 'COMPRA AGRESSIVA' else '🟡 MONTAR POSIÇÃO' if vered == 'COMPRA FRACIONADA' else '❌ EVITAR novas compras'}",
         f"- Trader: {'✅ VIÉS COMPRADOR' if a['sma200_1h'] and p >= a['sma200_1h'] else '❌ SEM LONG AGORA'} (entrada {m}{a['p_sup']:.2f} | stop {m}{a['p_stop']:.2f} | alvo {m}{a['p_alvo']:.2f})"]
     return "\n".join([x for x in L if x != ""])
-
+    
 try:
-    from motor_ml import ClassificadorDeMercado
+    from motor_ml import ClassificadorDeMercado, RecomendadorIntegrado
     HAS_ML = True
 except Exception:
     HAS_ML = False
 
 st.title("Analisador Fundamentalista de Ações")
-st.markdown(f"🇧🇷 Brasil (B3) + 🇺🇸 EUA | **Teto Bazin:  {DY_BAZIN_BR * 100:.0f}% | 🇺 {DY_BAZIN_US * 100:.0f}%** | **PREMIUM: ROE ≥{ROE_MIN_PREMIUM:.0f}% + payout ≤{PAYOUT_MAX_PREMIUM:.0f}%** | Bear & Bull | Opções | Day Trade | ML")
+st.markdown(f"🇧🇷 Brasil (B3) + 🇺🇸 EUA | **Teto Bazin:  {DY_BAZIN_BR * 100:.0f}% | 🇺🇸 {DY_BAZIN_US * 100:.0f}%** | **PREMIUM: ROE ≥{ROE_MIN_PREMIUM:.0f}% + payout ≤{PAYOUT_MAX_PREMIUM:.0f}%** | Bear & Bull | Opções | Day Trade | ML")
 
 with st.sidebar:
     st.header("Parâmetros")
@@ -1346,7 +1346,11 @@ with st.sidebar:
     btn_analisar = st.button("Analisar Ativo", type="primary")
 
 mf = None if mercado == "BOTH" else mercado
-aba1, aba2, aba3, aba4, aba5, aba6, aba7, aba8, aba9, aba10 = st.tabs(["Rankings & Garimpo", "Calendário MDI", "Renda Todo Mês", "Raio-X Individual", "Opções", "Minha Carteira", "Comparador", "⚡ Day Trade", "💰 Payout & DPA", "🤖 ML em Tempo Real"])
+aba1, aba2, aba3, aba4, aba5, aba6, aba7, aba8, aba9, aba10, aba11 = st.tabs([
+    "Rankings & Garimpo", "Calendário MDI", "Renda Todo Mês", "Raio-X Individual", 
+    "Opções", "Minha Carteira", "Comparador", "⚡ Day Trade", "💰 Payout & DPA", 
+    " ML em Tempo Real", "🎯 Recomendações Inteligentes"
+])
 
 with aba1:
     st.subheader("TOP 20 — Melhores Tetos de Preço por Setor")
@@ -1355,7 +1359,7 @@ with aba1:
     setores_disponiveis = ["Todos", "Bancos", "Energia", "Saneamento", "Seguros", "Telecom"]
     setor_selecionado = st.selectbox("Selecione o setor:", setores_disponiveis)
     
-    if mercado_ranking == "🇧 Brasil (B3)":
+    if mercado_ranking == "🇧🇷 Brasil (B3)":
         candidatos_base = [e for e in EMPRESAS_LISTA_TODAS if e["mercado"] == "BR"]
     elif mercado_ranking == "🇺🇸 EUA":
         candidatos_base = [e for e in EMPRESAS_LISTA_TODAS if e["mercado"] == "US"]
@@ -1797,7 +1801,7 @@ with aba9:
     if st.button("🔎 Analisar", type="primary"):
         if mercado_payout == "🇧🇷 Brasil (B3)":
             pares = [(sigla_busca_yfinance(e["ticker"], "BR"), "BR", e["ticker"]) for e in EMPRESAS_LISTA_TODAS if e["mercado"] == "BR"]
-        elif mercado_payout == "🇺 EUA":
+        elif mercado_payout == "🇺🇸 EUA":
             pares = [(sigla_busca_yfinance(e["ticker"], "US"), "US", e["ticker"]) for e in EMPRESAS_LISTA_TODAS if e["mercado"] == "US"]
         else:
             pares = [(sigla_busca_yfinance(e["ticker"], e["mercado"]), e["mercado"], e["ticker"]) for e in EMPRESAS_LISTA_TODAS]
@@ -1932,7 +1936,7 @@ with aba9:
 
 with aba10:
     st.subheader("🤖 Motor de Machine Learning — Treinamento ao Vivo")
-    st.caption("Treina Random Forest com dados reais do Yahoo Finance. Re-treina automaticamente a cada 4h.")
+    st.caption("Treina Gradient Boosting com validação temporal (TimeSeriesSplit). Re-treina automaticamente a cada 4h.")
     
     if not HAS_ML:
         st.warning("⚠️ Módulo `motor_ml` não encontrado. Verifique se o arquivo `motor_ml.py` existe.")
@@ -1945,7 +1949,7 @@ with aba10:
         with col3:
             auto_train = st.checkbox("Auto-retrain", value=True)
         
-        if st.button("🚀 Treinar/Atualizar Modelo", type="primary"):
+        if st.button(" Treinar/Atualizar Modelo", type="primary"):
             with st.spinner(f"Treinando modelo para {tk_ml}..."):
                 ml = ClassificadorDeMercado(tk_ml, horizonte_dias=horizon)
                 ok, resultado = ml.treinar(forcar_retreino=True)
@@ -1953,13 +1957,17 @@ with aba10:
             if ok:
                 if 'acuracia' in resultado:
                     st.success(f"✅ Treinado! Acurácia: {resultado['acuracia']:.1%} | Amostras: {resultado['amostras']}")
+                    if 'folds_acuracia' in resultado:
+                        st.write("**Acurácia por Fold (Walk-Forward):**")
+                        for i, acc in enumerate(resultado['folds_acuracia'], 1):
+                            st.write(f"   - Fold {i}: {acc:.1%}")
                 else:
                     st.success(f"✅ {resultado.get('mensagem', 'Modelo carregado!')}")
                 st.session_state[f'ml_{tk_ml}'] = ml
             else:
                 st.error(f"❌ {resultado.get('erro', 'Erro desconhecido')}")
         
-        if st.button("🔮 Prever Agora"):
+        if st.button(" Prever Agora"):
             ml = st.session_state.get(f'ml_{tk_ml}')
             if not ml:
                 ml = ClassificadorDeMercado(tk_ml, horizonte_dias=horizon)
@@ -1979,7 +1987,7 @@ with aba10:
                 m3.metric("P(Baixa)", f"{pred['probabilidade_baixa']:.1%}")
                 m4.metric("Confiança", f"{pred['confianca']:.1%}")
                 
-                signal_color = {"COMPRA": "🟢", "VENDA": "🔴", "NEUTRO": ""}
+                signal_color = {"COMPRA": "🟢", "VENDA": "🔴", "NEUTRO": "⚪"}
                 st.markdown(f"### SINAL: {signal_color.get(pred['sinal'].split()[0], '')} **{pred['sinal']}**")
                 
                 st.markdown("**Regime de Mercado Atual:**")
@@ -1987,5 +1995,108 @@ with aba10:
                 st.markdown(f"- Retorno 20d: **{regime['retorno_20d']:+.2f}%**")
                 st.markdown(f"- Preço atual: **{regime['preco_atual']:.2f}**")
                 st.markdown(f"- SMA50: **{regime['sma_50']:.2f}** | SMA200: **{regime['sma_200']:.2f}**")
+                
+                if 'metricas' in pred and 'top_features' in pred['metricas']:
+                    st.markdown("**🧠 Top 3 Features Mais Importantes:**")
+                    for feat, imp in pred['metricas']['top_features'].items():
+                        st.markdown(f"- `{feat}`: {imp:.3f}")
             else:
                 st.error(pred.get('erro', 'Erro desconhecido'))
+        
+        # Seção de explicações didáticas
+        st.markdown("---")
+        with st.expander("📚 Como Funciona Este Modelo? (Explicações para o Investidor)", expanded=False):
+            st.markdown("""
+            ## 🧠 Entenda o Modelo de Machine Learning
+            
+            Este não é um modelo "caixa preta". Cada decisão técnica tem justificativa financeira.
+            """)
+            
+            ml_model = st.session_state.get(f'ml_{tk_ml}')
+            if ml_model and hasattr(ml_model, 'metricas_treino') and 'explicacoes' in ml_model.metricas_treino:
+                explicacoes = ml_model.metricas_treino['explicacoes']
+                
+                for chave, explicacao in explicacoes.items():
+                    with st.expander(f"❓ {explicacao['titulo']}", expanded=False):
+                        st.markdown(explicacao['texto'])
+            else:
+                st.info("💡 Treine o modelo primeiro para ver as explicações detalhadas de cada escolha técnica.")
+            
+            st.markdown("""
+            ---
+            ### ⚠️ Lembre-se
+            
+            Machine Learning é uma **ferramenta de apoio**, não uma bola de cristal.
+            Use em conjunto com análise fundamentalista, contexto macro e seu julgamento.
+            """)
+
+
+with aba11:
+    st.subheader("🎯 Recomendações Inteligentes (ML + Opções + Dividendos + Day Trade)")
+    st.caption("Sistema integrado que combina Machine Learning com análise técnica e fundamentalista")
+    
+    ticker_rec = st.text_input("Ticker para análise completa", value=ticker_input if ticker_input else "PETR4").upper()
+    
+    if st.button("🔍 Gerar Recomendações Completas", type="primary"):
+        with st.spinner("Analisando ML, opções, dividendos e day trade..."):
+            recomendador = RecomendadorIntegrado(ticker_rec, horizonte_dias=5)
+            recs = recomendador.gerar_recomendacoes()
+        
+        if "erro" in recs:
+            st.error(f"❌ {recs['erro']}")
+        else:
+            # ✅ Detecta moeda automaticamente
+            moeda = "R$" if (any(c.isdigit() for c in ticker_rec) or ticker_rec.endswith(".SA")) else "$"
+            
+            st.markdown(f"## {recs['veredito_geral']}")
+            st.markdown(f"**Preço Atual:** {moeda} {recs['preco_atual']:.2f} | **Regime:** {recs['regime']['regime']}")
+            st.markdown(f"**Suporte:** {moeda} {recs['suporte']:.2f} | **Resistência:** {moeda} {recs['resistencia']:.2f}")
+            
+            st.markdown("---")
+            col1, col2, col3 = st.columns(3)
+            
+            with col1:
+                st.markdown("### 📊 Opções")
+                opcoes = recs['opcoes']
+                st.markdown(f"**Estratégia:** {opcoes['estrategia']}")
+                st.markdown(f"**Justificativa:** {opcoes['justificativa']}")
+                if 'strike_recomendado' in opcoes:
+                    st.markdown(f"**Strike Ideal:** {moeda} {opcoes['strike_recomendado']:.2f}")
+                    st.markdown(f"**Vencimento:** {opcoes['vencimento_sugerido']}")
+                    st.markdown(f"**Prêmio Máximo:** {moeda} {opcoes['preco_maximo_pagar']:.2f}")
+                st.markdown(f"**Risco:** {opcoes['risco']}")
+            
+            with col2:
+                st.markdown("### 💰 Dividendos")
+                dividendos = recs['dividendos']
+                st.markdown(f"**Recomendação:** {dividendos['recomendacao']}")
+                st.markdown(f"**Justificativa:** {dividendos['justificativa']}")
+                if 'valor_dividendo' in dividendos:
+                    st.markdown(f"**Valor:** {moeda} {dividendos['valor']:.2f}")
+                    st.markdown(f"**Data Ex:** {dividendos['data_ex']}")
+                st.markdown(f"**Risco:** {dividendos['risco']}")
+            
+            with col3:
+                st.markdown("### ⚡ Day Trade")
+                day_trade = recs['day_trade']
+                st.markdown(f"**Direção:** {day_trade['direcao']}")
+                st.markdown(f"**Justificativa:** {day_trade['justificativa']}")
+                if 'entrada' in day_trade:
+                    st.markdown(f"**Entrada:** {moeda} {day_trade['entrada']:.2f}")
+                    st.markdown(f"**Stop Loss:** {moeda} {day_trade['stop_loss']:.2f}")
+                    st.markdown(f"**Alvo:** {moeda} {day_trade['alvo']:.2f}")
+                    st.markdown(f"**Risco/Retorno:** 1:{day_trade['risco_retorno']:.1f}")
+            
+            st.markdown("---")
+            with st.expander("🧠 Detalhes da Previsão ML"):
+                st.markdown(f"**Sinal:** {recs['previsao_ml']['sinal']}")
+                st.markdown(f"**Confiança:** {recs['previsao_ml']['confianca']:.1%}")
+                st.markdown(f"**P(Alta):** {recs['previsao_ml']['probabilidade_alta']:.1%}")
+                st.markdown(f"**P(Baixa):** {recs['previsao_ml']['probabilidade_baixa']:.1%}")
+                
+                if 'metricas' in recs['previsao_ml'] and 'top_features' in recs['previsao_ml']['metricas']:
+                    st.markdown("**Top 3 Features Mais Importantes:**")
+                    for feat, imp in recs['previsao_ml']['metricas']['top_features'].items():
+                        st.markdown(f"- `{feat}`: {imp:.3f}")
+            
+            st.warning("⚠️ **Aviso:** Estas recomendações são baseadas em análise quantitativa e não constituem recomendação de investimento. Use como apoio à decisão, combinando com sua própria análise e tolerância ao risco.")
