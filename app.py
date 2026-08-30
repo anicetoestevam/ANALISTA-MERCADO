@@ -1366,9 +1366,14 @@ def md_parecer_recomendacao(a, vered):
 try:
     from motor_ml import ClassificadorDeMercado, RecomendadorIntegrado
     HAS_ML = True
+    st.success("✅ Módulo ML carregado com sucesso!")
+except ImportError as e:
+    HAS_ML = False
+    st.error(f"❌ Erro de importação do motor_ml.py: {e}")
+    st.info("💡 Verifique se o arquivo motor_ml.py está na mesma pasta que app.py")
 except Exception as e:
     HAS_ML = False
-    print(f"Erro ao importar ML: {e}")
+    st.error(f"❌ Erro ao carregar ML: {type(e).__name__}: {e}")
 
 st.title("Analisador Fundamentalista de Ações")
 st.markdown("🇧🇷 Brasil (B3) + 🇺🇸 EUA | Teto Bazin: 🇧🇷 6% | 🇺🇸 5% | PREMIUM: ROE ≥12% + payout ≤70% | Bear & Bull | Opções | Day Trade | ML")
