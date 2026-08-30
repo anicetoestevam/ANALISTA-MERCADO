@@ -260,15 +260,32 @@ def _fmt_payout(v):
     return f"{v:.1f}%{flag}"
 
 def _finalizar_figura(fig, titulo, altura=460):
-    fig.update_layout(title=dict(text=f"<b>{titulo}</b>", x=0.5, xanchor='center', font=dict(size=16)),
-        height=altura, template='plotly_white', hovermode='x unified',
-        legend=dict(orientation='h', yanchor='top', y=-0.15, x=0, font=dict(size=10)),
-        margin=dict(l=60, r=30, t=50, b=90))
-    return figdef _folga_eixo_y(fig, vals):
+    fig.update_layout(
+        title=dict(
+            text=f"<b>{titulo}</b>", 
+            x=0.5, 
+            xanchor='center', 
+            font=dict(size=16)
+        ),
+        height=altura, 
+        template='plotly_white', 
+        hovermode='x unified',
+        legend=dict(
+            orientation='h', 
+            yanchor='top', 
+            y=-0.15, 
+            x=0, 
+            font=dict(size=10)
+        ),
+        margin=dict(l=60, r=30, t=50, b=90)
+    )
+    return fig
+
+def _folga_eixo_y(fig, vals):
     vmax = max(vals) * 1.25 if max(vals) > 0 else 1
     vmin = min(0, min(vals) * 1.25)
     fig.update_yaxes(range=[vmin, vmax])
-
+    
 def graf_preco_tetos(a):
     m, hist = a['moeda'], a['hist_1y']
     if hist.empty: return None
@@ -368,7 +385,7 @@ def graf_daytrade(a):
         fig.add_trace(go.Scatter(x=[h1.index[0], h1.index[-1]], y=[val, val], mode='lines', name=f"{nome} ({m}{val:.2f})", line=dict(color=cor, width=1.5, dash='dot')))
     fig.update_yaxes(title_text=f"Preço ({m})")
     return _finalizar_figura(fig, f"{a['ticker']} — Day Trade (1h)")
-
+    
 def calcular_rsi(prices, period=14):
     delta = prices.diff()
     gain = delta.where(delta > 0, 0.0)
