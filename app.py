@@ -1999,42 +1999,74 @@ with aba9:
                           [f"{r_['ticker']}: ROE {r_['roe']:.1f}% | payout {r_['payout_atual']:.1f}% | margem teto {r_['margem_teto_proj']:+.1f}%" for _, r_ in dfp.iterrows()], dfp)
 
 with aba10:
-    st.subheader("🤖 Motor de Machine Learning — Treinamento ao Vivo")
-    st.caption("Treina Gradient Boosting com validação temporal (TimeSeriesSplit). Re-treina automaticamente a cada 4h.")
+    st.subheader("🤖 Motor de Machine Learning - Versão Avançada")
+    st.caption("Múltiplos algoritmos + Métricas avançadas + Visualizações profissionais")
     
     if not HAS_ML:
         st.warning("⚠️ Módulo `motor_ml` não encontrado. Verifique se o arquivo `motor_ml.py` existe.")
     else:
         col1, col2, col3 = st.columns([2, 1, 1])
         with col1:
-            tk_ml = st.text_input("Ticker ML", value=ticker_input if ticker_input else "NVO").upper()
+            tk_ml = st.text_input("Ticker ML", value=ticker_input if ticker_input else "PETR4").upper()
         with col2:
-            horizon = st.selectbox("Horizonte", [1, 2, 4, 8, 24], index=2, format_func=lambda x: f"{x}h")
+            horizon = st.selectbox("Horizonte (dias)", [1, 2, 4, 8, 24], index=2)
         with col3:
             auto_train = st.checkbox("Auto-retrain", value=True)
         
-        if st.button("🚀 Treinar/Atualizar Modelo", type="primary"):
-            with st.spinner(f"Treinando modelo para {tk_ml}..."):
+        if st.button(" Treinar/Atualizar Modelo", type="primary"):
+            with st.spinner(f"Treinando modelos para {tk_ml}..."):
                 ml = ClassificadorDeMercado(tk_ml, horizonte_dias=horizon)
                 ok, resultado = ml.treinar(forcar_retreino=True)
             
             if ok:
-                if 'acuracia' in resultado:
-                    st.success(f"✅ Treinado! Acurácia: {resultado['acuracia']:.1%} | Amostras: {resultado['amostras']}")
-                    if 'folds_acuracia' in resultado:
-                        st.write("**Acurácia por Fold (Walk-Forward):**")
-                        for i, acc in enumerate(resultado['folds_acuracia'], 1):
-                            st.write(f"   - Fold {i}: {acc:.1%}")
-                else:
-                    st.success(f"✅ {resultado.get('mensagem', 'Modelo carregado!')}")
+                st.success(f"✅ Modelos treinados com sucesso!")
                 st.session_state[f'ml_{tk_ml}'] = ml
+                
+                st.markdown("### 📊 Comparação de Modelos")
+                
+                if 'resultados_modelos' in resultado:
+                    df_metricas = []
+                    for nome, metricas in resultado['resultados_modelos'].items():
+                        df_metricas.append({
+                            'Modelo': nome.replace('_', ' '),
+                            'Acurácia': f"{metricas['acuracia_media']:.1%}",
+                            'Precision': f"{metricas['precision']:.1%}",
+                            'Recall': f"{metricas['recall']:.1%}",
+                            'F1-Score': f"{metricas['f1_score']:.1%}",
+                            'ROC-AUC': f"{metricas['roc_auc']:.3f}"
+                        })
+                    
+                    st.dataframe(pd.DataFrame(df_metricas), width='stretch', hide_index=True)
+                    st.caption("🏆 **Melhor modelo**: aquele com maior F1-Score e ROC-AUC")
+                
+                if 'top_features' in resultado:
+                    st.markdown("### 🔍 Top 5 Features Mais Importantes")
+                    for feat, imp in resultado['top_features'].items():
+                        st.markdown(f"- `{feat}`: **{imp:.3f}**")
+                
+                img_fi = ml.gerar_grafico_feature_importance()
+                if img_fi:
+                    st.markdown("### 📊 Gráfico de Importância das Features")
+                    st.image(img_fi, use_container_width=True)
+                
+                img_cm = ml.gerar_grafico_confusion_matrix()
+                if img_cm:
+                    st.markdown("###  Matriz de Confusão")
+                    st.image(img_cm, use_container_width=True)
+                    st.caption("Diagonal principal = previsões corretas | Fora da diagonal = erros")
+                
             else:
                 st.error(f"❌ {resultado.get('erro', 'Erro desconhecido')}")
         
-        if st.button("🔮 Prever Agora"):
+        st.markdown("---")
+        if st.button(" Prever Agora", type="secondary"):
             ml = st.session_state.get(f'ml_{tk_ml}')
             if not ml:
                 ml = ClassificadorDeMercado(tk_ml, horizonte_dias=horizon)
+                ok, _ = ml.carregar()
+                if not ok:
+                    st.warning("⚠️ Nenhum modelo treinado. Treine primeiro!")
+                    st.stop()
             
             if auto_train:
                 ml.retrain_if_needed(max_age_hours=4)
@@ -2045,43 +2077,53 @@ with aba10:
             
             if pred and "erro" not in pred:
                 st.markdown("---")
+                
+                # Métricas principais
                 m1, m2, m3, m4 = st.columns(4)
                 m1.metric("Direção Prevista", pred['sinal'].split()[0])
                 m2.metric("P(Alta)", f"{pred['probabilidade_alta']:.1%}")
                 m3.metric("P(Baixa)", f"{pred['probabilidade_baixa']:.1%}")
                 m4.metric("Confiança", f"{pred['confianca']:.1%}")
                 
-                signal_color = {"COMPRA": "🟢", "VENDA": "🔴", "NEUTRO": "⚪"}
+                # Sinal visual
+                signal_color = {"COMPRA": "🟢", "VENDA": "🔴", "NEUTRO": ""}
                 st.markdown(f"### SINAL: {signal_color.get(pred['sinal'].split()[0], '')} **{pred['sinal']}**")
                 
+                # Regime de Mercado
                 st.markdown("**Regime de Mercado Atual:**")
                 st.markdown(f"- Regime: **{regime['regime']}**")
                 st.markdown(f"- Retorno 20d: **{regime['retorno_20d']:+.2f}%**")
                 st.markdown(f"- Preço atual: **{regime['preco_atual']:.2f}**")
                 st.markdown(f"- SMA50: **{regime['sma_50']:.2f}** | SMA200: **{regime['sma_200']:.2f}**")
                 
-                if 'metricas' in pred and 'top_features' in pred['metricas']:
-                    st.markdown("**🧠 Top 3 Features Mais Importantes:**")
-                    for feat, imp in pred['metricas']['top_features'].items():
-                        st.markdown(f"- `{feat}`: {imp:.3f}")
             else:
                 st.error(pred.get('erro', 'Erro desconhecido'))
         
         st.markdown("---")
         with st.expander("📚 Como Funciona Este Modelo? (Explicações para o Investidor)", expanded=False):
-            st.markdown("## 🧠 Entenda o Modelo de Machine Learning\n\nEste não é um modelo 'caixa preta'. Cada decisão técnica tem justificativa financeira.")
+            st.markdown("""
+            ## 🧠 Entenda o Modelo de Machine Learning
+            
+            Este não é um modelo "caixa preta". Cada decisão técnica tem justificativa financeira.
+            """)
             
             ml_model = st.session_state.get(f'ml_{tk_ml}')
             if ml_model and hasattr(ml_model, 'metricas_treino') and 'explicacoes' in ml_model.metricas_treino:
                 explicacoes = ml_model.metricas_treino['explicacoes']
+                
                 for chave, explicacao in explicacoes.items():
                     with st.expander(f"❓ {explicacao['titulo']}", expanded=False):
                         st.markdown(explicacao['texto'])
             else:
                 st.info("💡 Treine o modelo primeiro para ver as explicações detalhadas de cada escolha técnica.")
             
-            st.markdown("---\n### ⚠️ Lembre-se\n\nMachine Learning é uma **ferramenta de apoio**, não uma bola de cristal.\nUse em conjunto com análise fundamentalista, contexto macro e seu julgamento.")
-
+            st.markdown("""
+            ---
+            ### ⚠️ Lembre-se
+            
+            isso é um dado de Machine Learning, então veja outros fatores.
+            """)
+            
 with aba11:
     st.subheader("🎯 Recomendações Inteligentes (ML + Opções + Dividendos + Day Trade)")
     st.caption("Sistema integrado que combina Machine Learning com análise técnica e fundamentalista")
