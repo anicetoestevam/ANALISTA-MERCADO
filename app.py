@@ -659,6 +659,9 @@ def buscar_dados_ticker(ticker, capital_conta, qtd_desejada, risco_max_desejado,
             return None, None
             
         preco = float(hist_1y['Close'].iloc[-1])
+        preco_anterior = float(hist_1y['Close'].iloc[-2]) if len(hist_1y) >= 2 else preco
+        variacao_pct = ((preco - preco_anterior) / preco_anterior) * 100
+        
         hv = hist_1y.dropna(subset=['Low', 'High', 'Close'])
         
         min_52w = float(hv['Low'].tail(252).min()) if len(hv) >= 252 else float(hv['Low'].min())
@@ -718,6 +721,13 @@ def buscar_dados_ticker(ticker, capital_conta, qtd_desejada, risco_max_desejado,
         divida_ebitda = float(info.get("netDebtToEbitda", 0) or 0)
         fcf_per_share = fcf / shares if shares > 0 else 0
         
+        # ✅ DADOS FINANCEIROS ADICIONAIS (para filtros avançados)
+        caixa = float(info.get("totalCash", 0) or 0) / shares if shares > 0 else 0
+        divida_bruta = float(info.get("totalDebt", 0) or 0) / shares if shares > 0 else 0
+        divida_liquida = (float(info.get("totalDebt", 0) or 0) - float(info.get("totalCash", 0) or 0)) / shares if shares > 0 else 0
+        ebitda = float(info.get("ebitda", 0) or 0) / shares if shares > 0 else 0
+        div_liquida_ebitda = divida_liquida / ebitda if ebitda > 0 else 0
+        
         try: 
             asset_temp = yf.Ticker(ticker)
             divs = asset_temp.dividends
@@ -733,6 +743,7 @@ def buscar_dados_ticker(ticker, capital_conta, qtd_desejada, risco_max_desejado,
         divs_por_ano = pd.Series(dtype=float)
         cagr_5y = 0.0
         dpa_medio_3y = dpa_medio_4y = dpa_medio_6y = dpa_proj_ttm = 0.0
+        proximo_mdi = None
         
         if not divs.empty:
             divs_por_ano = divs.resample('YE').sum()
@@ -750,8 +761,19 @@ def buscar_dados_ticker(ticker, capital_conta, qtd_desejada, risco_max_desejado,
                 
                 dpa_medio_3y = media_n(3)
                 dpa_medio_4y = media_n(4)
+                # ✅ DPA MÉDIO DE 6 ANOS (soma ÷ 6)
                 dpa_medio_6y = media_n(6)
+                
+                # ✅ DPA PROJETIVO = DPA TTM (atual dos últimos 12 meses)
                 dpa_proj_ttm = float(divs[divs.index >= pd.Timestamp.now() - pd.DateOffset(years=1)].sum())
+                
+                # ✅ PRÓXIMO MDI (mês do próximo dividendo)
+                divs_futuros = divs[divs.index > pd.Timestamp.now()]
+                if not divs_futuros.empty:
+                    proximo_mdi = divs_futuros.index[0].month
+                    mn = {1: "Jan", 2: "Fev", 3: "Mar", 4: "Abr", 5: "Mai", 6: "Jun", 
+                          7: "Jul", 8: "Ago", 9: "Set", 10: "Out", 11: "Nov", 12: "Dez"}
+                    meses_mdi = mn.get(proximo_mdi, "N/A")
                 
                 janela_cagr = cheios.tail(5)
                 if len(janela_cagr) >= 5 and janela_cagr.iloc[0] > 0:
@@ -773,14 +795,22 @@ def buscar_dados_ticker(ticker, capital_conta, qtd_desejada, risco_max_desejado,
         if mercado == "BR":
             dpa_proj_ttm_liq = dpa_proj_ttm * (1 - IR_JCP_BR * PCT_JCP_ESTIMADO) if APLICAR_IR_JCP else dpa_proj_ttm
             if dpa_proj_ttm <= 0:
-                dpa_proj_ttm = dpa_proj_ttm_liq = dpa_proj_fwd or dpa_medio_4y
+                dpa_proj_ttm = dpa_proj_ttm_liq = dpa_proj_fwd or dpa_medio_6y
         else:
             dpa_proj_ttm_liq = dpa_proj_ttm * (1 - IR_RETIDO_EUA)
             if dpa_proj_ttm <= 0:
-                dpa_proj_ttm = dpa_proj_ttm_liq = (dpa_proj_fwd or dpa_medio_4y) * (1 - IR_RETIDO_EUA)
+                dpa_proj_ttm = dpa_proj_ttm_liq = (dpa_proj_fwd or dpa_medio_6y) * (1 - IR_RETIDO_EUA)
         
         if dpa_proj_fwd <= 0:
             dpa_proj_fwd = dpa_proj_ttm
+        
+        # ✅ CÁLCULOS AGF
+        # Margem de Segurança = (Preço Teto - Preço Atual) / Preço Teto × 100
+        preco_teto_bazin = dpa_medio_6y / dy_bazin_local if dpa_medio_6y > 0 else 0
+        margem_seguranca = ((preco_teto_bazin - preco) / preco_teto_bazin * 100) if preco_teto_bazin > 0 else 0
+        
+        # Dividend Yield Médio = DPA Médio 6y / Preço Atual × 100
+        dy_medio_6y = (dpa_medio_6y / preco * 100) if preco > 0 else 0.0
         
         dys = {
             "atual": (dpa_proj_fwd / preco * 100) if preco > 0 else 0.0,
@@ -810,7 +840,7 @@ def buscar_dados_ticker(ticker, capital_conta, qtd_desejada, risco_max_desejado,
         niveis = {
             'n1': preco * 0.97 if preco > 0 else 0,
             'n2': min_52w * 1.05 if min_52w > 0 else (sma200 * 0.95 if sma200 else 0),
-            'n3': min(tetos['medio_4y'], v_graham) if tetos['medio_4y'] > 0 and v_graham > 0 else (tetos['medio_4y'] or v_graham or tetos['proj_liq'])
+            'n3': min(tetos['medio_6y'], v_graham) if tetos['medio_6y'] > 0 and v_graham > 0 else (tetos['medio_6y'] or v_graham or tetos['proj_liq'])
         }
         aloc = {'n1_pct': 30, 'n2_pct': 40, 'n3_pct': 30}
         
@@ -869,8 +899,9 @@ def buscar_dados_ticker(ticker, capital_conta, qtd_desejada, risco_max_desejado,
         
         tabela = {
             "Ticker": ticker,
-            "Mercado": "🇧🇷" if mercado == "BR" else "🇺🇸",
+            "Mercado": "🇧🇷" if mercado == "BR" else "🇺",
             "Preço": f"{moeda}{preco:.2f}",
+            "Variação": f"{variacao_pct:+.2f}%",
             "Mín 52w": f"{moeda}{min_52w:.2f}",
             "Mín 4y": f"{moeda}{min_4y:.2f}",
             "Mín 6y": f"{moeda}{min_6y:.2f}",
@@ -878,18 +909,17 @@ def buscar_dados_ticker(ticker, capital_conta, qtd_desejada, risco_max_desejado,
             "Stop": f"{moeda}{p_stop:.2f}",
             "Alvo": f"{moeda}{p_alvo:.2f}",
             "DPA Atual": f"{moeda}{dpa_proj_ttm_liq:.4f}",
-            "DPA 4y": f"{moeda}{dpa_medio_4y:.4f}",
-            "DPA 6y": f"{moeda}{dpa_medio_6y:.4f}",
+            "DPA Médio 6y": f"{moeda}{dpa_medio_6y:.4f}",
             "DY Atual": f"{dys['atual']:.2f}%",
-            "DY 4y": f"{dys['medio_4y']:.2f}%",
-            "DY 6y": f"{dys['medio_6y']:.2f}%",
-            "Teto 4y": f"{moeda}{tetos['medio_4y']:.2f}",
-            "Teto 6y": f"{moeda}{tetos['medio_6y']:.2f}",
+            "DY Médio 6y": f"{dy_medio_6y:.2f}%",
+            "Preço Teto": f"{moeda}{preco_teto_bazin:.2f}",
+            "Margem Seg.": f"{margem_seguranca:+.1f}%",
             "Graham": f"{moeda}{v_graham:.2f}" if v_graham > 0 else "N/A",
             "ROE": f"{roe:.1f}%",
             "Payout": f"{payout:.1f}%",
-            "Payout 4y": f"{payout_4y:.1f}%",
-            "Payout 6y": f"{payout_6y:.1f}%",
+            "Caixa/Ação": f"{moeda}{caixa:.2f}",
+            "Dív. Líq/Ação": f"{moeda}{divida_liquida:.2f}",
+            "Dív.Liq/EBITDA": f"{div_liquida_ebitda:.2f}x",
             "MDI": meses_mdi,
             "Veredito": ver_fund,
             "Vol 1y": f"{vol_1y:.1f}%",
@@ -906,6 +936,7 @@ def buscar_dados_ticker(ticker, capital_conta, qtd_desejada, risco_max_desejado,
             "moeda": moeda,
             "mercado": mercado,
             "preco": preco,
+            "variacao_pct": variacao_pct,
             "min_52w": min_52w,
             "min_4y": min_4y,
             "min_6y": min_6y,
@@ -926,11 +957,20 @@ def buscar_dados_ticker(ticker, capital_conta, qtd_desejada, risco_max_desejado,
             "eps": eps,
             "bvps": bvps,
             "fcf_per_share": fcf_per_share,
+            "caixa": caixa,
+            "divida_bruta": divida_bruta,
+            "divida_liquida": divida_liquida,
+            "ebitda": ebitda,
+            "div_liquida_ebitda": div_liquida_ebitda,
             "meses_mdi": meses_mdi,
+            "proximo_mdi": proximo_mdi,
             "dpa_medio_3y": dpa_medio_3y,
             "dpa_medio_4y": dpa_medio_4y,
             "dpa_medio_6y": dpa_medio_6y,
             "dpa_proj_ttm_liq": dpa_proj_ttm_liq,
+            "preco_teto_bazin": preco_teto_bazin,
+            "margem_seguranca": margem_seguranca,
+            "dy_medio_6y": dy_medio_6y,
             "tetos": tetos,
             "dys": dys,
             "divs_por_ano": divs_por_ano,
@@ -960,8 +1000,7 @@ def buscar_dados_ticker(ticker, capital_conta, qtd_desejada, risco_max_desejado,
     except Exception as e:
         logging.error(f"Erro em buscar_dados_ticker: {e}")
         return None, None
-
-
+        
 @st.cache_data(ttl=3600, show_spinner=False)
 def buscar_payout_completo(ticker, mercado):
     res = {"payout_ttm": None, "payout_ultimo_ano": None, "payout_medio_6y": None, "dpa_6y": None, "historico": {}}
@@ -2111,3 +2150,99 @@ with aba11:
                         st.markdown(f"- `{feat}`: {imp:.3f}")
             
             st.warning("⚠️ **Aviso:** Estas recomendações são baseadas em análise quantitativa e não constituem recomendação de investimento. Use como apoio à decisão, combinando com sua própria análise e tolerância ao risco.")
+
+with st.expander(" GRADE DE COTAÇÃO AGF (Clique para expandir)", expanded=False):
+    st.subheader("Grade de Cotação - Todas as Ações")
+    st.caption("Preço atual, variação %, preço teto, DPA projetivo, DY projetivo, margem de segurança e próximo MDI")
+    
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        filtro_mercado = st.selectbox("Mercado", ["Todos", "🇷 Brasil", "🇺🇸 EUA"])
+    with col2:
+        filtro_setor = st.selectbox("Setor", ["Todos", "Bancos", "Energia", "Seguros", "Saneamento", "Telecom"])
+    with col3:
+        ordenar_por = st.selectbox("Ordenar por", ["Maior DY Projetivo", "Maior Margem Segurança", "Maior DPA Projetivo", "Menor Preço"])
+    
+    empresas_filtradas = EMPRESAS_LISTA_TODAS.copy()
+    
+    if filtro_mercado == "🇧🇷 Brasil":
+        empresas_filtradas = [e for e in empresas_filtradas if e["mercado"] == "BR"]
+    elif filtro_mercado == "🇺🇸 EUA":
+        empresas_filtradas = [e for e in empresas_filtradas if e["mercado"] == "US"]
+    
+    if filtro_setor != "Todos":
+        setor_map = {
+            "Bancos": ["BANCO", "FIN"],
+            "Energia": ["ENERGIA", "UTIL"],
+            "Seguros": ["SEGURO"],
+            "Saneamento": ["UTIL", "SANEAMENTO"],
+            "Telecom": ["TELECOM"]
+        }
+        setores_alvo = setor_map.get(filtro_setor, [])
+        empresas_filtradas = [e for e in empresas_filtradas if any(s in e.get("categoria", "").upper() for s in setores_alvo)]
+    
+    st.info(f" Carregando dados de {len(empresas_filtradas)} empresas...")
+    
+    dados_empresas = []
+    for e in empresas_filtradas:
+        if e["preco"] <= 0: continue
+        sigla = sigla_busca_yfinance(e["ticker"], e["mercado"])
+        tb, a = buscar_dados_ticker(sigla, capital, qtd, capital * RISCO_PCT_PADRAO, meta)
+        if a:
+            dados_empresas.append({
+                "ticker": e["ticker"],
+                "empresa": e["empresa"],
+                "categoria": e["categoria"],
+                "mercado": e["mercado"],
+                "preco": a["preco"],
+                "variacao_pct": a["variacao_pct"],
+                "preco_teto": a["preco_teto_bazin"],
+                "dpa_projetivo": a["dpa_proj_ttm_liq"],
+                "dy_projetivo": a["dys"]["proj_liq"],
+                "dy_medio_6y": a["dy_medio_6y"],
+                "margem_seguranca": a["margem_seguranca"],
+                "proximo_mdi": a["proximo_mdi"],
+                "moeda": a["moeda"]
+            })
+    
+    if ordenar_por == "Maior DY Projetivo":
+        dados_empresas.sort(key=lambda x: x["dy_projetivo"], reverse=True)
+    elif ordenar_por == "Maior Margem Segurança":
+        dados_empresas.sort(key=lambda x: x["margem_seguranca"], reverse=True)
+    elif ordenar_por == "Maior DPA Projetivo":
+        dados_empresas.sort(key=lambda x: x["dpa_projetivo"], reverse=True)
+    elif ordenar_por == "Menor Preço":
+        dados_empresas.sort(key=lambda x: x["preco"])
+    
+    df_grade = pd.DataFrame(dados_empresas)
+    
+    if not df_grade.empty:
+        # Formatar colunas
+        df_grade["Preço"] = df_grade.apply(lambda x: f"{x['moeda']}{x['preco']:.2f}", axis=1)
+        df_grade["Variação %"] = df_grade["variacao_pct"].apply(lambda x: f"{x:+.2f}%")
+        df_grade["Preço Teto"] = df_grade.apply(lambda x: f"{x['moeda']}{x['preco_teto']:.2f}" if x['preco_teto'] > 0 else "N/A", axis=1)
+        df_grade["DPA Projetivo"] = df_grade.apply(lambda x: f"{x['moeda']}{x['dpa_projetivo']:.4f}", axis=1)
+        df_grade["DY Projetivo %"] = df_grade["dy_projetivo"].apply(lambda x: f"{x:.2f}%")
+        df_grade["DY Médio 6y %"] = df_grade["dy_medio_6y"].apply(lambda x: f"{x:.2f}%")
+        df_grade["Margem Seg. %"] = df_grade["margem_seguranca"].apply(lambda x: f"{x:+.1f}%")
+        
+        mn = {1: "Jan", 2: "Fev", 3: "Mar", 4: "Abr", 5: "Mai", 6: "Jun", 
+              7: "Jul", 8: "Ago", 9: "Set", 10: "Out", 11: "Nov", 12: "Dez"}
+        df_grade["Próx. MDI"] = df_grade["proximo_mdi"].apply(lambda x: mn.get(x, "N/A") if x else "N/A")
+        
+        colunas_exibir = ["ticker", "empresa", "categoria", "Preço", "Variação %", "Preço Teto", 
+                         "DPA Projetivo", "DY Projetivo %", "DY Médio 6y %", "Margem Seg. %", "Próx. MDI"]
+        
+        st.dataframe(
+            df_grade[colunas_exibir].rename(columns={
+                "ticker": "Ticker",
+                "empresa": "Empresa",
+                "categoria": "Setor"
+            }),
+            width='stretch',
+            hide_index=True
+        )
+        
+        st.caption(f" Total: {len(df_grade)} empresas | Ordenado por: {ordenar_por}")
+    else:
+        st.warning("Nenhuma empresa encontrada com os filtros selecionados.")
