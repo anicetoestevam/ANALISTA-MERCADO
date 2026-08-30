@@ -1872,28 +1872,198 @@ with aba6:
 
 with aba7:
     st.subheader("COMPARADOR DE ATIVOS")
-    sel = st.multiselect("Escolha até 3 tickers", [e['ticker'] for e in EMPRESAS_LISTA_TODAS], default=['TAEE11', 'O', 'AAPL'], max_selections=3)
-    if sel:
+    st.caption("Compare até 5 ativos lado a lado com métricas fundamentalistas e técnicas")
+    
+    opcoes_tickers = [e['ticker'] for e in EMPRESAS_LISTA_TODAS]
+    
+    defaults_candidatos = ['TAEE11', 'O', 'AAPL', 'VALE3', 'JPM', 'ITUB4', 'VZ', 'KO']
+    defaults_validos = [t for t in defaults_candidatos if t in opcoes_tickers][:3]
+    if not defaults_validos and opcoes_tickers:
+        defaults_validos = opcoes_tickers[:3]
+    
+    sel = st.multiselect(
+        "Escolha até 5 tickers para comparar", 
+        opcoes_tickers, 
+        default=defaults_validos, 
+        max_selections=5
+    )
+    
+    if not sel:
+        st.info("👈 Selecione pelo menos um ticker para iniciar a comparação.")
+    else:
         comps = []
-        for tk in sel:
-            local = EMPRESAS_DICT.get(tk)
-            mk = local['mercado'] if local else ("BR" if any(c.isdigit() for c in tk) else "US")
-            tbx, ax, info = buscar_dados_ticker(sigla_busca_yfinance(tk, mk), capital, qtd, capital * RISCO_PCT_PADRAO, meta)
-            if ax: comps.append(ax)
-        if comps:
-            dfc = pd.DataFrame([{'Ticker': a['ticker'], 'DY liq %': round(a['dys']['proj_liq'], 2),
-                'Margem teto %': round((a['tetos']['medio_4y'] - a['preco']) / a['preco'] * 100, 1) if a['tetos']['medio_4y'] > 0 else 0.0,
-                'ROE %': round(a['roe'], 1), 'Vol 1y %': round(a['vol_1y'], 1)} for a in comps])
+        erros = []
+        
+        # Barra de progresso para carregamento
+        if len(sel) > 1:
+            prog = st.progress(0.0, text="Carregando dados...")
+        
+        for idx, tk in enumerate(sel):
+            try:
+                local = EMPRESAS_DICT.get(tk)
+                mk = local['mercado'] if local else ("BR" if any(c.isdigit() for c in tk) else "US")
+                sigla = sigla_busca_yfinance(tk, mk)
+                
+                # Buscar dados (3 valores: tabela, analise, info)
+                tbx, ax, info = buscar_dados_ticker(
+                    sigla, 
+                    capital, 
+                    qtd, 
+                    capital * RISCO_PCT_PADRAO, 
+                    meta
+                )
+                
+                if ax:
+                    comps.append(ax)
+                else:
+                    erros.append(f"{tk}: dados insuficientes")
+                    
+                if len(sel) > 1:
+                    prog.progress((idx + 1) / len(sel), text=f"Carregando {tk}...")
+                    
+            except Exception as e:
+                erros.append(f"{tk}: {str(e)[:50]}")
+        
+        if len(sel) > 1:
+            prog.empty()
+        
+        if erros:
+            for err in erros:
+                st.warning(f"⚠️ {err}")
+        
+        if not comps:
+            st.error("❌ Nenhum ticker pôde ser carregado. Verifique os tickers selecionados.")
+        else:
+            st.markdown("### 📊 Tabela Comparativa")
+            
+            dados_comp = []
+            for a in comps:
+                margem_teto = round((a['tetos']['medio_4y'] - a['preco']) / a['preco'] * 100, 1) if a['tetos']['medio_4y'] > 0 else 0.0
+                dados_comp.append({
+                    'Ticker': a['ticker'],
+                    'Mercado': '🇧' if a['mercado'] == 'BR' else '🇺🇸',
+                    'Preço': f"{a['moeda']}{a['preco']:.2f}",
+                    'DY Líq %': round(a['dys']['proj_liq'], 2),
+                    'DY Médio 6y %': round(a['dy_medio_6y'], 2),
+                    'Margem Teto %': margem_teto,
+                    'ROE %': round(a['roe'], 1),
+                    'Payout %': round(a['payout'], 1),
+                    'Vol 1y %': round(a['vol_1y'], 1),
+                    'Beta': round(a['beta'], 2) if a['beta'] else 'N/D',
+                    'Dív/EBITDA': round(a['divida_ebitda'], 1),
+                    'CAGR 5y %': round(a['cagr_5y'], 1),
+                    'Veredito': a['ver_fund']
+                })
+            
+            dfc = pd.DataFrame(dados_comp)
             st.dataframe(dfc, width='stretch', hide_index=True)
+            
+            st.markdown("### 📈 Comparação Visual")
+            
+            metricas_plot = ['DY Líq %', 'Margem Teto %', 'ROE %', 'Payout %', 'CAGR 5y %']
+            df_plot = dfc[['Ticker'] + metricas_plot].copy()
+            
+            # Converter colunas para numérico (remover % se houver)
+            for col in metricas_plot:
+                df_plot[col] = pd.to_numeric(df_plot[col], errors='coerce')
+            
             figx = go.Figure()
-            for col in ['DY liq %', 'Margem teto %', 'ROE %', 'Vol 1y %']:
-                figx.add_trace(go.Bar(name=col, x=dfc['Ticker'], y=dfc[col]))
-            figx.update_layout(height=420, template='plotly_white', barmode='group', title=dict(text="<b>Comparativo fundamentalista</b>", x=0.5))
+            colors = ['royalblue', 'seagreen', 'orange', 'crimson', 'purple']
+            
+            for idx, col in enumerate(metricas_plot):
+                figx.add_trace(go.Bar(
+                    name=col, 
+                    x=df_plot['Ticker'], 
+                    y=df_plot[col],
+                    marker_color=colors[idx % len(colors)],
+                    text=[f"{v:.1f}%" if pd.notna(v) else "N/D" for v in df_plot[col]],
+                    textposition='outside'
+                ))
+            
+            figx.update_layout(
+                height=420, 
+                template='plotly_white', 
+                barmode='group',
+                title=dict(text="<b>Comparativo Fundamentalista</b>", x=0.5),
+                yaxis_title="%",
+                legend=dict(orientation='h', yanchor='top', y=-0.15, x=0)
+            )
             st.plotly_chart(figx, width='stretch')
-            botao_relatorio("rel_comp", "relatorio_comparador", "Comparador — Relatório",
-                [f"{a['ticker']}: DY liq {a['dys']['proj_liq']:.2f}% | margem teto {((a['tetos']['medio_4y'] - a['preco']) / a['preco'] * 100) if a['tetos']['medio_4y'] > 0 else 0:.1f}% | ROE {a['roe']:.1f}% | vol {a['vol_1y']:.1f}%" for a in comps], dfc)
-        else: st.warning("Não foi possível carregar os tickers selecionados.")
-
+            
+            st.markdown("### 🏆 Destaques")
+            
+            c1, c2, c3, c4 = st.columns(4)
+            
+            idx_dy = dfc['DY Líq %'].idxmax()
+            c1.metric(
+                "Maior DY Líquido", 
+                f"{dfc.loc[idx_dy, 'Ticker']}", 
+                f"{dfc.loc[idx_dy, 'DY Líq %']:.2f}%"
+            )
+            
+            idx_margem = dfc['Margem Teto %'].idxmax()
+            c2.metric(
+                "Maior Margem de Segurança", 
+                f"{dfc.loc[idx_margem, 'Ticker']}", 
+                f"{dfc.loc[idx_margem, 'Margem Teto %']:+.1f}%"
+            )
+            
+            idx_roe = dfc['ROE %'].idxmax()
+            c3.metric(
+                "Maior ROE", 
+                f"{dfc.loc[idx_roe, 'Ticker']}", 
+                f"{dfc.loc[idx_roe, 'ROE %']:.1f}%"
+            )
+            
+            idx_vol = dfc['Vol 1y %'].idxmin()
+            c4.metric(
+                "Menor Volatilidade", 
+                f"{dfc.loc[idx_vol, 'Ticker']}", 
+                f"{dfc.loc[idx_vol, 'Vol 1y %']:.1f}%"
+            )
+            
+            if len(comps) >= 2 and len(comps) <= 5:
+                st.markdown("### 🎯 Perfil dos Ativos (normalizado 0-100)")
+                
+                # Normalizar métricas para escala 0-100
+                df_norm = dfc[['Ticker', 'DY Líq %', 'Margem Teto %', 'ROE %', 'CAGR 5y %']].copy()
+                
+                for col in ['DY Líq %', 'Margem Teto %', 'ROE %', 'CAGR 5y %']:
+                    max_val = df_norm[col].max()
+                    min_val = df_norm[col].min()
+                    if max_val > min_val:
+                        df_norm[col] = ((df_norm[col] - min_val) / (max_val - min_val)) * 100
+                    else:
+                        df_norm[col] = 50
+                
+                fig_radar = go.Figure()
+                
+                for idx, row in df_norm.iterrows():
+                    fig_radar.add_trace(go.Scatterpolar(
+                        r=[row['DY Líq %'], row['Margem Teto %'], row['ROE %'], row['CAGR 5y %'], row['DY Líq %']],
+                        theta=['DY Líq', 'Margem Teto', 'ROE', 'CAGR 5y', 'DY Líq'],
+                        fill='toself',
+                        name=row['Ticker']
+                    ))
+                
+                fig_radar.update_layout(
+                    polar=dict(
+                        radialaxis=dict(visible=True, range=[0, 100])
+                    ),
+                    height=400,
+                    template='plotly_white',
+                    title=dict(text="<b>Perfil Comparativo Normalizado</b>", x=0.5)
+                )
+                st.plotly_chart(fig_radar, width='stretch')
+            
+            linhas_rel = [
+                f"{a['ticker']}: DY liq {a['dys']['proj_liq']:.2f}% | "
+                f"margem teto {((a['tetos']['medio_4y'] - a['preco']) / a['preco'] * 100) if a['tetos']['medio_4y'] > 0 else 0:.1f}% | "
+                f"ROE {a['roe']:.1f}% | vol {a['vol_1y']:.1f}%" 
+                for a in comps
+            ]
+            botao_relatorio("rel_comp", "relatorio_comparador", "Comparador — Relatório", linhas_rel, dfc)
+            
 with aba8:
     st.subheader("⚡ ANÁLISE DE DAY TRADE")
     st.caption("Indicadores técnicos completos para operações intraday (1h) com gestão de risco automática")
