@@ -2372,21 +2372,23 @@ with st.expander("📊 GRADE DE COTAÇÃO (Clique para expandir)", expanded=Fals
     with col1:
         filtro_mercado = st.selectbox("Mercado", ["Todos", "Brasil", "EUA"])
     with col2:
-        filtro_setor = st.selectbox("Setor", ["Todos", "Bancos", "Energia", "Seguros", "Saneamento", "Telecom", "REITs", "Utilities", "High Yield"])
+        filtro_setor = st.selectbox("Setor", [
+            "Todos", "Bancos", "Energia", "Seguros", "Saneamento", 
+            "Telecom", "REITs", "Utilities", "High Yield", "MLPs", "BDCs",
+            "Dividend Kings", "Dividend Aristocrats", "Champions"
+        ])
     with col3:
-        ordenar_por = st.selectbox("Ordenar por", ["Maior DY Projetivo", "Maior Margem Segurança", "Maior DPA Projetivo", "Menor Preço"])
+        ordenar_por = st.selectbox("Ordenar por", [
+            "Maior DY Projetivo", "Maior Margem Segurança", 
+            "Maior DPA Projetivo", "Menor Preço"
+        ])
     
-    # Filtrar empresas
     empresas_filtradas = EMPRESAS_LISTA_TODAS.copy()
     
     if filtro_mercado == "Brasil":
         empresas_filtradas = [e for e in empresas_filtradas if e["mercado"] == "BR"]
-        st.info(f"🔍 {len(empresas_filtradas)} empresas brasileiras encontradas")
     elif filtro_mercado == "EUA":
         empresas_filtradas = [e for e in empresas_filtradas if e["mercado"] == "US"]
-        st.info(f"🔍 {len(empresas_filtradas)} empresas americanas encontradas")
-    else:
-        st.info(f"🔍 {len(empresas_filtradas)} empresas no total")
     
     if filtro_setor != "Todos":
         setor_map = {
@@ -2397,21 +2399,28 @@ with st.expander("📊 GRADE DE COTAÇÃO (Clique para expandir)", expanded=Fals
             "Telecom": ["TELECOM", "TELECOMM", "COMM"],
             "REITs": ["REIT", "REAL ESTATE"],
             "Utilities": ["UTIL", "ELETRICA", "GAS"],
-            "High Yield": ["HIGHY", "HIGH YIELD"]
+            "High Yield": ["HIGHY", "HIGH YIELD"],
+            "MLPs": ["MLP"],
+            "BDCs": ["BDC"],
+            "Dividend Kings": ["KING"],
+            "Dividend Aristocrats": ["ARISTO"],
+            "Champions": ["CHAMP"]
         }
         setores_alvo = setor_map.get(filtro_setor, [])
         empresas_filtradas = [
             e for e in empresas_filtradas 
             if any(s in e.get("categoria", "").upper() for s in setores_alvo)
         ]
-        st.caption(f"✅ {len(empresas_filtradas)} empresas após filtro de '{filtro_setor}'")
+    
+    st.info(f"🔍 {len(empresas_filtradas)} empresas encontradas com os filtros selecionados")
     
     if len(empresas_filtradas) == 0:
-        st.warning("⚠️ Nenhuma empresa encontrada com os filtros selecionados.")
+        st.warning("️ Nenhuma empresa encontrada com os filtros selecionados.")
+        st.info("💡 Dica: Tente selecionar 'Todos' no mercado ou setor para ver todas as empresas disponíveis.")
     else:
         dados_empresas = []
         for e in empresas_filtradas:
-            if e["preco"] <= 0 or e["dy_projetivo"] <= 0:
+            if e["preco"] <= 0:
                 continue
             
             preco_teto = e.get("preco_teto", 0)
