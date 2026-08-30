@@ -2346,17 +2346,18 @@ with aba11:
                     st.markdown(f"**Stop Loss:** {moeda}{day_trade['stop_loss']:.2f}")
                     st.markdown(f"**Alvo:** {moeda}{day_trade['alvo']:.2f}")
                     st.markdown(f"**Risco/Retorno:** 1:{day_trade['risco_retorno']:.1f}")
-            st.markdown("---")
+            st.markdown("---")            
+            
             with st.expander(" Detalhes da Previsão ML"):
                 st.markdown(f"**Sinal:** {recs['previsao_ml']['sinal']}")
                 st.markdown(f"**Confiança:** {recs['previsao_ml']['confianca']:.1%}")
                 st.markdown(f"**P(Alta):** {recs['previsao_ml']['probabilidade_alta']:.1%}")
                 st.markdown(f"**P(Baixa):** {recs['previsao_ml']['probabilidade_baixa']:.1%}")
+                
                 if 'metricas' in recs['previsao_ml'] and 'top_features' in recs['previsao_ml']['metricas']:
                     st.markdown("**Top 3 Features Mais Importantes:**")
                     for feat, imp in recs['previsao_ml']['metricas']['top_features'].items():
-                    st.markdown(f"- `{feat}`: {imp:.3f}")
-                        st.warning("⚠️ **Aviso:** Estas recomendações são baseadas em análise quantitativa e não constituem recomendação de investimento.")
+                        st.markdown(f"- `{feat}`: {imp:.3f}")
                 
 with st.expander(" GRADE DE COTAÇÃO (Clique para expandir)", expanded=False):
     st.subheader("Grade de Cotação - Todas as Ações")
