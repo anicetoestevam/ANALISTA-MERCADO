@@ -17,7 +17,6 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from io import BytesIO
 import base64
-
 from data_sources import buscar_dados_inteligente
 
 DIRETORIO_CACHE = Path.home() / ".cache_analisador_ml"
@@ -25,40 +24,30 @@ DIRETORIO_CACHE.mkdir(parents=True, exist_ok=True)
 
 EXPLICACOES_MODELO = {
     "algoritmos": {
-        "titulo": "🤖 Por que Múltiplos Algoritmos?",
+        "titulo": " Por que Múltiplos Algoritmos?",
         "texto": """
         **Gradient Boosting**: Excelente para relações não-lineares, resistente a outliers.
-        
         **Random Forest**: Combina múltiplas árvores de decisão, reduz overfitting.
-        
         **KNN (K-Nearest Neighbors)**: Classifica baseado nos 'K' exemplos mais similares.
-        
         **Logistic Regression**: Simples e interpretável, bom para baseline.
-        
         Usamos **ensemble** (votação) para combinar as previsões e aumentar a confiança.
         """
     },
     "validacao": {
-        "titulo": "📊 Validação Temporal (TimeSeriesSplit)",
+        "titulo": " Validação Temporal (TimeSeriesSplit)",
         "texto": """
         Dados financeiros têm ordem temporal importante. Não podemos usar dados futuros para prever o passado!
-        
         **TimeSeriesSplit**: Divide os dados em folds cronológicos, garantindo que o modelo só veja dados anteriores ao teste.
-        
         Isso simula o uso real do modelo no mercado.
         """
     },
     "metricas": {
-        "titulo": "📈 Métricas de Avaliação",
+        "titulo": " Métricas de Avaliação",
         "texto": """
         **Acurácia**: % de previsões corretas (pode ser enganosa em dados desbalanceados).
-        
         **Precision**: Das previsões positivas, quantas estavam corretas? (evita falsos positivos).
-        
         **Recall**: Dos casos positivos reais, quantos o modelo encontrou? (evita falsos negativos).
-        
         **F1-Score**: Média harmônica entre Precision e Recall.
-        
         **ROC-AUC**: Área sob a curva ROC. 0.5 = aleatório, 1.0 = perfeito.
         """
     },
@@ -66,15 +55,10 @@ EXPLICACOES_MODELO = {
         "titulo": "🔍 Features (Variáveis) Usadas",
         "texto": """
         **Momentum**: Retornos em 5, 20, 60, 200 dias.
-        
         **Distância de Médias**: Quão longe o preço está das MMs.
-        
         **Volatilidade**: ATR, Bandas de Bollinger, Desvio Padrão.
-        
         **RSI**: Índice de Força Relativa (sobrecompra/sobrevenda).
-        
         **Volume**: Ratio de volume vs média.
-        
         **Sazonalidade**: Mês e dia da semana.
         """
     },
@@ -82,13 +66,9 @@ EXPLICACOES_MODELO = {
         "titulo": "⚠️ Limitações do Modelo",
         "texto": """
         1. **Acurácia de 55-65%** já é excelente em finanças (mercado é eficiente).
-        
         2. **Não prevê cisnes negros** (eventos extremos inesperados).
-        
         3. **Overfitting**: Modelo pode memorizar padrões passados que não se repetem.
-        
         4. **Regime de mercado muda**: O que funcionou em 2020 pode não funcionar em 2024.
-        
         Use como **ferramenta de apoio**, nunca como única fonte de decisão!
         """
     }
@@ -144,13 +124,11 @@ class PreparadorDeDados:
         atributos['Sombra_Superior'] = (df['High'] - df[['Open', 'Close']].max(axis=1)) / df['Open']
         atributos['Sombra_Inferior'] = (df[['Open', 'Close']].min(axis=1) - df['Low']) / df['Open']
         
-        # 11. Target (variável a prever)
         threshold = 0.005 if horizonte <= 5 else 0.01
         retorno_futuro = df['Close'].shift(-horizonte) / df['Close'] - 1
         atributos['Target'] = (retorno_futuro > threshold).astype(int)
         
         return atributos.dropna()
-
 
 class ClassificadorDeMercado:
     def __init__(self, ticker: str, horizonte_dias: int = 5):
@@ -159,12 +137,11 @@ class ClassificadorDeMercado:
         self.caminho_modelo = DIRETORIO_CACHE / f"{self.ticker}_modelo_v2.joblib"
         self.caminho_scaler = DIRETORIO_CACHE / f"{self.ticker}_scaler_v2.joblib"
         self.caminho_metricas = DIRETORIO_CACHE / f"{self.ticker}_metricas_v2.joblib"
-        
         self.modelos = {}
         self.scaler = None
         self.nomes_atributos = None
         self.metricas_treino = {}
-        
+    
     def buscar_dados(self, periodo: str = "5y", intervalo: str = "1d") -> pd.DataFrame:
         try:
             df = buscar_dados_inteligente(self.ticker, periodo=periodo, intervalo=intervalo)
@@ -172,9 +149,8 @@ class ClassificadorDeMercado:
         except Exception:
             return pd.DataFrame()
     
-    def treinar(self, forcar_retreino: bool = False) -> tuple[bool, dict]:
+    def treinar(self, forcar_retreino: bool = False) -> tuple:
         """Treina múltiplos algoritmos e retorna métricas completas"""
-        
         if self.caminho_modelo.exists() and not forcar_retreino:
             return self.carregar()
         
@@ -184,7 +160,6 @@ class ClassificadorDeMercado:
         
         df_completo = PreparadorDeDados.calcular_atributos(dados, self.horizonte_dias)
         self.nomes_atributos = [col for col in df_completo.columns if col != 'Target']
-        
         X = df_completo[self.nomes_atributos]
         y = df_completo['Target']
         
@@ -195,7 +170,6 @@ class ClassificadorDeMercado:
         X_scaled = self.scaler.fit_transform(X)
         
         tscv = TimeSeriesSplit(n_splits=5)
-        
         modelos_config = {
             'Gradient_Boosting': GradientBoostingClassifier(
                 n_estimators=150, max_depth=3, learning_rate=0.05, random_state=42
@@ -208,7 +182,6 @@ class ClassificadorDeMercado:
         }
         
         resultados = {}
-        
         for nome, modelo in modelos_config.items():
             scores_acuracia = []
             scores_precision = []
@@ -279,7 +252,7 @@ class ClassificadorDeMercado:
         
         return True, self.metricas_treino.copy()
     
-    def carregar(self) -> tuple[bool, dict]:
+    def carregar(self) -> tuple:
         """Carrega modelos salvos"""
         if self.caminho_modelo.exists() and self.caminho_metricas.exists():
             self.modelos = joblib.load(self.caminho_modelo)
@@ -291,7 +264,6 @@ class ClassificadorDeMercado:
     
     def prever(self) -> dict:
         """Faz previsão usando ensemble (votação) dos modelos"""
-        
         if not self.modelos:
             ok, _ = self.carregar()
             if not ok:
@@ -323,7 +295,7 @@ class ClassificadorDeMercado:
         elif probabilidade_alta < 0.40:
             sinal = "VENDA 🔴"
         else:
-            sinal = "NEUTRO ⚪"
+            sinal = "NEUTRO "
         
         return {
             "sinal": sinal,
@@ -346,7 +318,7 @@ class ClassificadorDeMercado:
         retorno_20d = float(fechamento.pct_change(20).iloc[-1] * 100)
         
         if atual > sma_50 > sma_200 and retorno_20d > 0:
-            regime = "ALTA (BULL) "
+            regime = "ALTA (BULL) 🐂"
         elif atual < sma_50 < sma_200 and retorno_20d < 0:
             regime = "BAIXA (BEAR) 🐻"
         else:
@@ -381,12 +353,10 @@ class ClassificadorDeMercado:
                    f'{val:.3f}', va='center', ha='left')
         
         plt.tight_layout()
-        
         buf = BytesIO()
         plt.savefig(buf, format='png', dpi=100, bbox_inches='tight')
         plt.close()
         buf.seek(0)
-        
         img_base64 = base64.b64encode(buf.read()).decode('utf-8')
         return f"data:image/png;base64,{img_base64}"
     
@@ -410,34 +380,28 @@ class ClassificadorDeMercado:
         ax.set_xlabel('Previsto')
         ax.set_ylabel('Real')
         ax.set_title(f'Matriz de Confusão - {nome_modelo.replace("_", " ")}')
-        
         plt.tight_layout()
         
         buf = BytesIO()
         plt.savefig(buf, format='png', dpi=100, bbox_inches='tight')
         plt.close()
         buf.seek(0)
-        
         img_base64 = base64.b64encode(buf.read()).decode('utf-8')
         return f"data:image/png;base64,{img_base64}"
 
-
 class RecomendadorIntegrado:
     """Sistema integrado que combina ML com análise técnica e fundamentalista"""
-    
     def __init__(self, ticker: str, horizonte_dias: int = 5):
         self.classificador = ClassificadorDeMercado(ticker, horizonte_dias)
         self.ticker = ticker.upper()
     
     def gerar_recomendacoes(self) -> dict:
         """Gera recomendações completas integrando ML, opções, dividendos e day trade"""
-        
         predicao = self.classificador.prever()
         if "erro" in predicao:
             return {"erro": predicao["erro"]}
         
         regime = self.classificador.detectar_regime()
-        
         dados = self.classificador.buscar_dados(periodo="3mo")
         if dados.empty:
             return {"erro": "Dados insuficientes para análise completa."}
@@ -450,7 +414,6 @@ class RecomendadorIntegrado:
             ativo = yf.Ticker(self.ticker)
             divs = ativo.dividends
             proximo_div = divs[divs.index > pd.Timestamp.now()]
-            
             if not proximo_div.empty:
                 dividendos_info = {
                     "tem_dividendos": True,
@@ -549,7 +512,7 @@ class RecomendadorIntegrado:
         if sinal == "COMPRA" and confianca > 0.7 and dividendos_info.get("tem_dividendos") and dividendos_info.get("dias_ate_ex", 0) > 5:
             veredito = "🟢 FORTE COMPRA (ML + Dividendos)"
         elif sinal == "COMPRA" and confianca > 0.7:
-            veredito = " COMPRA (ML confirma tendência)"
+            veredito = "🟢 COMPRA (ML confirma tendência)"
         elif sinal == "VENDA" and confianca > 0.7:
             veredito = " VENDA (ML indica queda)"
         else:
