@@ -252,25 +252,38 @@ def _parse_base(raw_str, mercado):
         if not linha or linha.startswith("#"): continue
         campos = (linha.split(";") + [""] * 9)[:9]
         t, nome, p, teto, dpa, dy, campo7, campo8, categoria = campos
+        
         if mercado == "BR":
             mes_ancora, frequencia = campo7, campo8 or "A"
             meses_pagamento = expandir_meses_brasil(mes_ancora, frequencia)
             divisor = FREQ_BR_DIVISOR.get(frequencia, 1)
             freq_label = {"M": "MENSAL", "B": "BIMESTRAL", "T": "TRIMESTRAL", "S": "SEMESTRAL", "A": "ANUAL"}.get(frequencia, "ANUAL")
+            categoria_final = categoria.strip() if categoria else "B3"
         else:
-            ciclo = campo7
+            ciclo = campo7.strip() if campo7 else "T3"
             meses_pagamento = CICLOS_EUA.get(ciclo, [])
             divisor = FREQ_EUA_DIVISOR.get(ciclo, 4)
             freq_label = "MENSAL" if ciclo == "M" else ciclo
             frequencia = ciclo
-        lista.append({"ticker": t, "empresa": nome, "mercado": mercado,
-            "categoria": categoria or ("B3" if mercado == "BR" else "US"),
-            "preco": float(p) if p else 0.0, "preco_teto": float(teto) if teto else 0.0,
-            "dpa_projetivo": float(dpa) if dpa else 0.0, "dy_projetivo": float(dy) if dy else 0.0,
-            "mdi": campo7, "frequencia": frequencia, "meses_pagamento": meses_pagamento,
-            "divisor": divisor, "freq_label": freq_label})
+            categoria_final = campo8.strip() if campo8 else "US"
+            
+        lista.append({
+            "ticker": t.strip(),
+            "empresa": nome.strip(),
+            "mercado": mercado,
+            "categoria": categoria_final.upper(), 
+            "preco": float(p) if p else 0.0,
+            "preco_teto": float(teto) if teto else 0.0,
+            "dpa_projetivo": float(dpa) if dpa else 0.0,
+            "dy_projetivo": float(dy) if dy else 0.0,
+            "mdi": campo7,
+            "frequencia": frequencia,
+            "meses_pagamento": meses_pagamento,
+            "divisor": divisor,
+            "freq_label": freq_label
+        })
     return lista
-
+    
 EMPRESAS_LISTA_TODAS = _parse_base(_BASE_RAW_BR, "BR") + _parse_base(_BASE_RAW_US, "US")
 EMPRESAS_DICT = {e["ticker"]: e for e in EMPRESAS_LISTA_TODAS}
 
@@ -2391,26 +2404,26 @@ with st.expander("📊 GRADE DE COTAÇÃO (Clique para expandir)", expanded=Fals
         empresas_filtradas = [e for e in empresas_filtradas if e["mercado"] == "US"]
     
     if filtro_setor != "Todos":
-        setor_map = {
-            "Bancos": ["BANCO", "FIN", "FINANCEIRO", "BANK"],
-            "Energia": ["ENERGIA", "UTIL", "ENERGY", "OIL", "GAS", "MLP"],
-            "Seguros": ["SEGURO", "INSURANCE", "INS"],
-            "Saneamento": ["SANEAMENTO", "SANIT", "WATER", "UTIL", "WASTE"],
-            "Telecom": ["TELECOM", "TELECOMM", "COMM"],
-            "REITs": ["REIT", "REAL ESTATE"],
-            "Utilities": ["UTIL", "ELETRICA", "GAS"],
-            "High Yield": ["HIGHY", "HIGH YIELD"],
-            "MLPs": ["MLP"],
-            "BDCs": ["BDC"],
-            "Dividend Kings": ["KING"],
-            "Dividend Aristocrats": ["ARISTO"],
-            "Champions": ["CHAMP"]
-        }
-        setores_alvo = setor_map.get(filtro_setor, [])
-        empresas_filtradas = [
-            e for e in empresas_filtradas 
-            if any(s in e.get("categoria", "").upper() for s in setores_alvo)
-        ]
+    setor_map = {
+        "Bancos": ["BANCO", "FIN", "FINANCEIRO", "BANK"],
+        "Energia": ["ENERGIA", "UTIL", "ENERGY", "OIL", "GAS", "MLP"],
+        "Seguros": ["SEGURO", "INSURANCE", "INS"],
+        "Saneamento": ["SANEAMENTO", "SANIT", "WATER", "UTIL", "WASTE"],
+        "Telecom": ["TELECOM", "TELECOMM", "COMM"],
+        "REITs": ["REIT", "REAL ESTATE"],
+        "Utilities": ["UTIL"],
+        "High Yield": ["HIGHY"],
+        "MLPs": ["MLP"],
+        "BDCs": ["BDC"],
+        "Dividend Kings": ["KING"],
+        "Dividend Aristocrats": ["ARISTO"],
+        "Dividend Champions": ["CHAMP"]
+    }
+    setores_alvo = setor_map.get(filtro_setor, [])
+    empresas_filtradas = [
+        e for e in empresas_filtradas 
+        if any(s in e.get("categoria", "").upper() for s in setores_alvo)
+    ] 
     
     st.info(f"🔍 {len(empresas_filtradas)} empresas encontradas com os filtros selecionados")
     
