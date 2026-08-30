@@ -1,19 +1,19 @@
+import os
+import time
 import numpy as np
 import pandas as pd
 import yfinance as yf
 import joblib
 from pathlib import Path
 from datetime import datetime
-import os
-import time
-from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier, BaggingClassifier
+from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import TimeSeriesSplit, cross_val_score, cross_val_predict
+from sklearn.model_selection import TimeSeriesSplit
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import (
     accuracy_score, precision_score, recall_score, f1_score,
-    confusion_matrix, roc_auc_score, roc_curve, classification_report
+    confusion_matrix, roc_auc_score
 )
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -54,7 +54,7 @@ EXPLICACOES_MODELO = {
         """
     },
     "features": {
-        "titulo": "🔍 Features (Variáveis) Usadas",
+        "titulo": " Features (Variáveis) Usadas",
         "texto": """
         **Momentum**: Retornos em 5, 20, 60, 200 dias.
         **Distância de Médias**: Quão longe o preço está das MMs.
@@ -132,9 +132,13 @@ class PreparadorDeDados:
         
         return atributos.dropna()
 
+
 class ClassificadorDeMercado:
     def __init__(self, ticker: str, horizonte_dias: int = 5):
-        self.ticker = ticker.upper()
+        self.ticker = ticker.upper().strip()
+        # Garante sufixo .SA para ações brasileiras
+        if not self.ticker.endswith(".SA") and any(c.isdigit() for c in self.ticker):
+            self.ticker = self.ticker + ".SA"
         self.horizonte_dias = horizonte_dias
         self.caminho_modelo = DIRETORIO_CACHE / f"{self.ticker}_modelo_v2.joblib"
         self.caminho_scaler = DIRETORIO_CACHE / f"{self.ticker}_scaler_v2.joblib"
@@ -145,27 +149,31 @@ class ClassificadorDeMercado:
         self.metricas_treino = {}
     
     def buscar_dados(self, periodo: str = "5y", intervalo: str = "1d") -> pd.DataFrame:
+        """Busca dados históricos com tratamento de erro"""
         try:
             df = buscar_dados_inteligente(self.ticker, periodo=periodo, intervalo=intervalo)
             return df if df is not None and not df.empty else pd.DataFrame()
-        except Exception:
+        except Exception as e:
+            print(f"Erro ao buscar dados de {self.ticker}: {e}")
             return pd.DataFrame()
     
-    def treinar(self, forcar_retreino: bool = False) -> tuple[bool, dict]:
+    def treinar(self, forcar_retreino: bool = False) -> tuple:
         """Treina múltiplos algoritmos e retorna métricas completas"""
         if self.caminho_modelo.exists() and not forcar_retreino:
             return self.carregar()
         
         dados = self.buscar_dados(periodo="5y")
-        if dados.empty or len(dados) < 300:
-            return False, {"erro": "Dados históricos insuficientes (mínimo 300 dias)."}
+        
+        # Reduzido para 200 dias (~1 ano de pregão brasileiro)
+        if dados.empty or len(dados) < 200:
+            return False, {"erro": f"Dados históricos insuficientes (encontrados {len(dados)} dias, mínimo 200)."}
         
         df_completo = PreparadorDeDados.calcular_atributos(dados, self.horizonte_dias)
         self.nomes_atributos = [col for col in df_completo.columns if col != 'Target']
         X = df_completo[self.nomes_atributos]
         y = df_completo['Target']
         
-        if len(X) < 250:
+        if len(X) < 150:
             return False, {"erro": "Amostras válidas insuficientes após limpeza."}
         
         self.scaler = StandardScaler()
@@ -254,7 +262,7 @@ class ClassificadorDeMercado:
         
         return True, self.metricas_treino.copy()
     
-    def carregar(self) -> tuple[bool, dict]:
+    def carregar(self) -> tuple:
         """Carrega modelos salvos"""
         if self.caminho_modelo.exists() and self.caminho_metricas.exists():
             self.modelos = joblib.load(self.caminho_modelo)
@@ -289,6 +297,9 @@ class ClassificadorDeMercado:
                 prob = modelo.predict_proba(x_atual_scaled)[0, 1]
                 probabilidades.append(prob)
         
+        if not probabilidades:
+            return {"erro": "Nenhum modelo gerou probabilidade."}
+        
         probabilidade_alta = float(np.mean(probabilidades))
         confianca = abs(probabilidade_alta - 0.5) * 2
         
@@ -297,7 +308,7 @@ class ClassificadorDeMercado:
         elif probabilidade_alta < 0.40:
             sinal = "VENDA 🔴"
         else:
-            sinal = "NEUTRO ⚪"
+            sinal = "NEUTRO "
         
         return {
             "sinal": sinal,
