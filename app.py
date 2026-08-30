@@ -243,10 +243,24 @@ def calendario_mdi(mercado_filtro=None):
     return cal
 
 def sigla_busca_yfinance(t, mercado="BR"):
-    if t.endswith("=F") or "." in t: return t
-    if mercado == "BR" and any(c.isdigit() for c in t): return t + ".SA"
+    
+    if t.endswith("=F") or "." in t: 
+        return t.upper()
+    
+    t = t.upper().strip()
+    
+    if t.endswith(".SA"):
+        return t
+    
+    if mercado == "BR" or (len(t) >= 4 and t[-4:] in [".SA", "3.SA", "4.SA", "11.SA"]):
+        # Ações brasileiras sempre precisam de .SA
+        if not t.endswith(".SA"):
+            return t + ".SA"
+        return t
+    
+    # Ações americanas (sem sufixo)
     return t
-
+    
 def _fmt_payout(v):
     if v is None or (isinstance(v, float) and pd.isna(v)): return "N/D"
     flag = " 🚨" if v > 100 else (" ⚠️" if v > 90 else "")
@@ -646,18 +660,31 @@ def covered_call_simulada(ticker, spot, vol_pct):
 @st.cache_data(ttl=3600, show_spinner=False)
 def buscar_dados_ticker(ticker, capital_conta, qtd_desejada, risco_max_desejado, meta_renda_mensal=500):
     try:
+        # Verificar se o ticker é válido
+        if not ticker or not isinstance(ticker, str):
+            st.error(f"❌ Ticker inválido: {ticker}")
+            return None, None
+        
+        ticker = ticker.upper().strip()
+        st.write(f"🔍 Buscando: {ticker}")  # Debug
+        
         is_future = ticker.endswith("=F") or ticker in ESPECIFICACOES_FUTUROS
         moeda = "R$" if ticker.endswith(".SA") else "$"
         mercado = "BR" if ticker.endswith(".SA") else "US"
         
+        # Buscar dados históricos
         hist_1y = buscar_dados_inteligente(ticker, periodo="6y", intervalo="1d")
-        hist_1d = buscar_dados_inteligente(ticker, periodo="1mo", intervalo="1d")
-        hist_1h_dt = buscar_dados_inteligente(ticker, periodo="3mo", intervalo="1h")
-        info = buscar_info_ativo(ticker) or {}
         
-        if hist_1y is None or hist_1y.empty or hist_1d is None or hist_1d.empty: 
+        if hist_1y is None or hist_1y.empty:
+            st.error(f"❌ Sem dados históricos para {ticker}")
             return None, None
-            
+        
+        # Verificar se tem Close
+        if 'Close' not in hist_1y.columns:
+            st.error(f"❌ Coluna 'Close' não encontrada em {ticker}")
+            st.write("Colunas disponíveis:", list(hist_1y.columns))
+            return None, None
+        
         preco = float(hist_1y['Close'].iloc[-1])
         preco_anterior = float(hist_1y['Close'].iloc[-2]) if len(hist_1y) >= 2 else preco
         variacao_pct = ((preco - preco_anterior) / preco_anterior) * 100
@@ -1410,23 +1437,25 @@ mf = None if mercado == "BOTH" else mercado
 aba1, aba2, aba3, aba4, aba5, aba6, aba7, aba8, aba9, aba10, aba11 = st.tabs([
     "Rankings & Garimpo", "Calendário MDI", "Renda Todo Mês", "Raio-X Individual", 
     "Opções", "Minha Carteira", "Comparador", "⚡ Day Trade", "💰 Payout & DPA", 
-    "🤖 ML em Tempo Real", "🎯 Recomendações Inteligentes"
+    " ML em Tempo Real", "🎯 Recomendações Inteligentes"
 ])
 
 with aba1:
     st.subheader("TOP 20 — Melhores Tetos de Preço por Setor")
     
-    mercado_ranking = st.radio("Selecione o mercado:", ["Todos", "🇧🇷 Brasil (B3)", "🇺🇸 EUA"], horizontal=True)
+    mercado_ranking = st.radio("Selecione o mercado:", ["Todos", "🇷 Brasil (B3)", "🇺🇸 EUA"], horizontal=True)
     setores_disponiveis = ["Todos", "Bancos", "Energia", "Saneamento", "Seguros", "Telecom"]
     setor_selecionado = st.selectbox("Selecione o setor:", setores_disponiveis)
     
+    # Filtrar por mercado
     if mercado_ranking == "🇧🇷 Brasil (B3)":
         candidatos_base = [e for e in EMPRESAS_LISTA_TODAS if e["mercado"] == "BR"]
     elif mercado_ranking == "🇺🇸 EUA":
         candidatos_base = [e for e in EMPRESAS_LISTA_TODAS if e["mercado"] == "US"]
     else:
-        candidatos_base = EMPRESAS_LISTA_TODAS
+        candidatos_base = EMPRESAS_LISTA_TODAS.copy()
     
+    # Filtrar por setor
     if setor_selecionado != "Todos":
         setor_map = {
             "Bancos": ["BANCO", "FIN"],
@@ -1438,16 +1467,28 @@ with aba1:
         setores_alvo = setor_map.get(setor_selecionado, [])
         candidatos_base = [e for e in candidatos_base if any(s in e.get("categoria", "").upper() for s in setores_alvo)]
     
-    cand = [dict(e, margem_teto=(e['preco_teto'] - e['preco']) / e['preco'] * 100) 
-            for e in candidatos_base if e['preco'] > 0 and 0 < e['dy_projetivo'] <= DY_MAX_SANIDADE]
+    # Calcular margem de teto
+    cand = []
+    for e in candidatos_base:
+        try:
+            if e.get('preco', 0) > 0 and 0 < e.get('dy_projetivo', 0) <= DY_MAX_SANIDADE:
+                margem = (e['preco_teto'] - e['preco']) / e['preco'] * 100 if e['preco'] > 0 else 0
+                e_copy = e.copy()
+                e_copy['margem_teto'] = margem
+                cand.append(e_copy)
+        except Exception:
+            continue
     
-    top20 = sorted(cand, key=lambda x: x['margem_teto'], reverse=True)[:20]
+    # Ordenar e pegar top 20
+    top20 = sorted(cand, key=lambda x: x.get('margem_teto', 0), reverse=True)[:20] if cand else []
     
+    # Enriquecer com dados do Yahoo (opcional)
     if st.checkbox("🔎 Enriquecer com Payout (atual + médio dos últimos 6 anos) e DPA projetivo atuais + médio dos últimos 6 anos"):
-        with st.spinner("Consultando Yahoo Finance..."):
-            enriquecer_top10(top20)
+        if top20:
+            with st.spinner("Consultando Yahoo Finance..."):
+                enriquecer_top10(top20)
     
-        # ✅ Garante que todos os dicionários tenham as chaves de 6 anos
+    # Garantir que todos tenham as chaves necessárias
     for e in top20:
         e.setdefault('dpa_medio_6y', None)
         e.setdefault('payout_ttm', None)
@@ -1461,66 +1502,93 @@ with aba1:
         e.setdefault('margem_teto', 0.0)
         e.setdefault('dy_projetivo', 0.0)
 
-    try:
-        df_top20 = pd.DataFrame(top20)[['ticker', 'empresa', 'categoria', 'preco', 'preco_teto', 
-                                         'margem_teto', 'dy_projetivo', 'dpa_medio_6y', 
-                                         'payout_ttm', 'payout_medio_6y', 'freq_label']].copy()
+    # Criar DataFrame apenas se tiver dados
+    if top20:
+        try:
+            df_top20 = pd.DataFrame(top20)
+            
+            # Selecionar apenas colunas que existem
+            colunas_necessarias = ['ticker', 'empresa', 'categoria', 'preco', 'preco_teto', 
+                                   'margem_teto', 'dy_projetivo', 'dpa_medio_6y', 
+                                   'payout_ttm', 'payout_medio_6y', 'freq_label']
+            colunas_existentes = [c for c in colunas_necessarias if c in df_top20.columns]
+            df_top20 = df_top20[colunas_existentes].copy()
 
-        df_top20['payout_ttm'] = df_top20['payout_ttm'].apply(_fmt_payout)
-        df_top20['payout_medio_6y'] = df_top20['payout_medio_6y'].apply(_fmt_payout)
-        df_top20['dpa_medio_6y'] = df_top20['dpa_medio_6y'].apply(lambda v: f"{v:.4f}" if pd.notna(v) else "—")
-        
-        st.dataframe(df_top20.rename(columns={
-            'ticker': 'Ticker', 'empresa': 'Empresa', 'categoria': 'Categoria',
-            'preco': 'Preço', 'preco_teto': 'Teto', 'margem_teto': 'Margem %',
-            'dy_projetivo': 'DY %', 'dpa_medio_6y': 'DPA Méd 6y (real)',
-            'payout_ttm': 'Payout Atual (%)', 'payout_medio_6y': 'Payout Méd 6y (%)',
-            'freq_label': 'Freq'
-        }), width='stretch', hide_index=True)
-        
-        st.caption("💡 **Payout Atual** = TTM | **Payout Méd 6y** = média 6 anos. < 60% saudável | 60–90% alerta ⚠️ | > 100% 🚨.")
-        
-    except Exception as ex:
-        st.error(f"Erro ao processar dados: {ex}")
-        st.write("Debug - Primeiros itens:", top20[:2] if top20 else "Lista vazia")
+            # Formatar
+            df_top20['payout_ttm'] = df_top20['payout_ttm'].apply(_fmt_payout) if 'payout_ttm' in df_top20.columns else "N/D"
+            df_top20['payout_medio_6y'] = df_top20['payout_medio_6y'].apply(_fmt_payout) if 'payout_medio_6y' in df_top20.columns else "N/D"
+            df_top20['dpa_medio_6y'] = df_top20['dpa_medio_6y'].apply(lambda v: f"{v:.4f}" if pd.notna(v) else "—") if 'dpa_medio_6y' in df_top20.columns else "—"
+            
+            # Renomear colunas
+            rename_dict = {
+                'ticker': 'Ticker', 'empresa': 'Empresa', 'categoria': 'Categoria',
+                'preco': 'Preço', 'preco_teto': 'Teto', 'margem_teto': 'Margem %',
+                'dy_projetivo': 'DY %', 'dpa_medio_6y': 'DPA Méd 6y (real)',
+                'payout_ttm': 'Payout Atual (%)', 'payout_medio_6y': 'Payout Méd 6y (%)',
+                'freq_label': 'Freq'
+            }
+            df_final = df_top20.rename(columns={k: v for k, v in rename_dict.items() if k in df_top20.columns})
+            
+            st.dataframe(df_final, width='stretch', hide_index=True)
+            st.caption("💡 **Payout Atual** = TTM | **Payout Méd 6y** = média 6 anos. < 60% saudável | 60–90% alerta ️ | > 100% .")
+            
+        except Exception as ex:
+            st.error(f"Erro ao processar dados: {ex}")
+            st.write(f"Debug: {len(top20)} itens encontrados")
+            if top20:
+                st.write("Primeiro item:", top20[0])
+    else:
+        st.warning(f"⚠️ Nenhum ativo encontrado para '{setor_selecionado}' no mercado '{mercado_ranking}'.")
+        st.info("💡 Dica: Tente selecionar 'Todos' no setor para ver todos os tickers disponíveis.")
     
+    # Resto do código (comentário do analista, garimpo, etc.)
     st.markdown("### Comentário do Analista — Top 20 Setorial")
-    for mk_, moi_ in (("BR", "R$"), ("US", "$")):
-        sub = [{'ticker': e['ticker'], 'preco': e['preco'], 'dy': e['dy_projetivo']} for e in top20 if e['mercado'] == mk_]
-        txt = comentario_analista(sub, moi_, f"Carteiras sugeridas ({setor_selecionado})", capital)
-        if txt: st.markdown(txt)
+    if top20:
+        for mk_, moi_ in (("BR", "R$"), ("US", "$")):
+            sub = [{'ticker': e['ticker'], 'preco': e['preco'], 'dy': e['dy_projetivo']} 
+                   for e in top20 if e.get('mercado') == mk_]
+            if sub:
+                txt = comentario_analista(sub, moi_, f"Carteiras sugeridas ({setor_selecionado})", capital)
+                if txt: 
+                    st.markdown(txt)
     
-    botao_relatorio("rel_rank", "relatorio_rankings", f"Rankings {setor_selecionado} — Relatório",
-                    [f"{e['ticker']}: teto {e['preco_teto']} | margem {e['margem_teto']:.1f}%" for e in top20], pd.DataFrame(top20))
+    # Botão de relatório
+    if top20:
+        botao_relatorio("rel_rank", "relatorio_rankings", f"Rankings {setor_selecionado} — Relatório",
+                        [f"{e['ticker']}: teto {e['preco_teto']} | margem {e['margem_teto']:.1f}%" for e in top20], 
+                        pd.DataFrame(top20))
     
     st.markdown("---")
-    st.subheader("GARIMPO DE MÍNIMAS (Top 20 próximas da mínima anual)")
+    st.subheader("GARIMPO DE MÍNIAS (Top 20 próximas da mínima anual)")
     
     if st.button("Escanear mínimas agora (pode levar ~1 min)"):
         with st.spinner("Escaneando 52 semanas + payout atual/médio..."):
             st.session_state['garimpo'] = garimpo_minimas(mf)
     
-        if 'garimpo' in st.session_state and st.session_state['garimpo']:
-                df_garimpo = pd.DataFrame(st.session_state['garimpo']).copy()
-                df_garimpo['Payout Atual %'] = df_garimpo['Payout Atual %'].apply(_fmt_payout)
+    # Exibir garimpo
+    if 'garimpo' in st.session_state and st.session_state['garimpo']:
+        df_garimpo = pd.DataFrame(st.session_state['garimpo']).copy()
+        df_garimpo['Payout Atual %'] = df_garimpo['Payout Atual %'].apply(_fmt_payout)
+        df_garimpo['Payout Méd 6y %'] = df_garimpo['Payout Méd 6y %'].apply(_fmt_payout)
         
-                df_garimpo['Payout Méd 6y %'] = df_garimpo['Payout Méd 6y %'].apply(_fmt_payout)
-        
-                colunas_garimpo = ['Ticker', 'Mercado', 'Categoria', 'Status', 'Preço', 'Mín 52w',
+        colunas_garimpo = ['Ticker', 'Mercado', 'Categoria', 'Status', 'Preço', 'Mín 52w',
                           'Dist Mín %', 'Draw ATH %', 'RSI', 'Yield %', 'Payout Atual %',
-                          'Payout Méd 6y %', 'Teto', 'Abaixo Teto', 'Score'] 
-                colunas_garimpo = [c for c in colunas_garimpo if c in df_garimpo.columns]
+                          'Payout Méd 6y %', 'Teto', 'Abaixo Teto', 'Score']
+        colunas_garimpo = [c for c in colunas_garimpo if c in df_garimpo.columns]
         
-                st.dataframe(df_garimpo[colunas_garimpo], width='stretch', hide_index=True)
-                st.caption("💡 **Payout Atual** = TTM | **Payout Méd 6y** = média de 6 anos.")
+        st.dataframe(df_garimpo[colunas_garimpo], width='stretch', hide_index=True)
+        st.caption("💡 **Payout Atual** = TTM | **Payout Méd 6y** = média de 6 anos.")
         
-                st.markdown("### Comentário do Analista — Garimpo de Mínimas")
-                for mk_, moi_ in (("BR", "R$"), ("US", "$")):
-                    sub = [{'ticker': r['Ticker'], 'preco': r['Preço'], 'dy': r['Yield %']} for r in st.session_state['garimpo'] if r.get('Mercado') == mk_]
-                    txt = comentario_analista(sub, moi_, "Carteiras sugeridas", capital)
-                    if txt: st.markdown(txt)
+        st.markdown("### Comentário do Analista — Garimpo de Mínimas")
+        for mk_, moi_ in (("BR", "R$"), ("US", "$")):
+            sub = [{'ticker': r['Ticker'], 'preco': r['Preço'], 'dy': r['Yield %']} 
+                   for r in st.session_state['garimpo'] if r.get('Mercado') == mk_]
+            if sub:
+                txt = comentario_analista(sub, moi_, "Carteiras sugeridas", capital)
+                if txt: 
+                    st.markdown(txt)
         
-                botao_relatorio("rel_garimpo", "relatorio_garimpo", "Garimpo de Mínimas — Relatório", [], df_garimpo)
+        botao_relatorio("rel_garimpo", "relatorio_garimpo", "Garimpo de Mínimas — Relatório", [], df_garimpo)
         
 with aba2:
     st.subheader("RESUMO MDI — pagamentos por mês")
@@ -1753,68 +1821,148 @@ with aba5:
 with aba6:
     st.subheader("MINHA CARTEIRA")
     st.caption("Adicione posições (ticker + quantidade) e calcule valor atual, renda e calendário com dados ao vivo.")
+    
     ca, cb, cc = st.columns([3, 1, 1])
-    novo_tk = ca.text_input("Ticker", placeholder="TAEE11 ou KTOS")
-    novo_qt = cb.number_input("Quantidade", min_value=1, step=1, value=100)
-    if cc.button("＋ Adicionar posição"):
-        tk = novo_tk.strip().upper()
-        if tk:
-            st.session_state.setdefault('carteira_pos', [])
-            st.session_state['carteira_pos'].append((tk, int(novo_qt)))
+    with ca:
+        novo_tk = st.text_input("Ticker", placeholder="TAEE11 ou KTOS ou AAPL")
+    with cb:
+        novo_qt = st.number_input("Quantidade", min_value=1, step=1, value=100)
+    with cc:
+        if st.button("＋ Adicionar posição"):
+            tk = novo_tk.strip().upper()
+            if tk:
+                st.session_state.setdefault('carteira_pos', [])
+                st.session_state['carteira_pos'].append((tk, int(novo_qt)))
+                st.rerun()
+    
     pos = st.session_state.get('carteira_pos', [])
+    
     if pos:
         st.markdown("**Posições:** " + " • ".join(f"{t} ×{q}" for t, q in pos))
         c1, c2 = st.columns(2)
-        calc = c1.button("Calcular carteira", type="primary", key="btn_calc_cart")
-        limpar = c2.button("Limpar posições", key="btn_limpa_cart")
-        if limpar:
-            st.session_state['carteira_pos'] = []; st.session_state.pop('carteira_calc', None); st.rerun()
-        if calc: st.session_state['carteira_calc'] = True
+        
+        if c1.button("Calcular carteira", type="primary", key="btn_calc_cart"):
+            st.session_state['carteira_calc'] = True
+        
+        if c2.button("Limpar posições", key="btn_limpa_cart"):
+            st.session_state['carteira_pos'] = []
+            st.session_state.pop('carteira_calc', None)
+            st.rerun()
+        
         if st.session_state.get('carteira_calc') and pos:
             rows = []
+            
             for tk, q in pos:
-                mk = "BR" if (any(c.isdigit() for c in tk) or tk.endswith('.SA')) else "US"
+                # Detectar mercado corretamente
+                if tk.endswith('.SA') or (any(c.isdigit() for c in tk) and len(tk) >= 4):
+                    mk = "BR"
+                    moeda = "R$"
+                else:
+                    mk = "US"
+                    moeda = "$"
+                
                 d = None
                 try:
-                    h = buscar_dados_inteligente(sigla_busca_yfinance(tk, mk), periodo="1y", intervalo="1d")
-                    if h is not None and not h.empty:
+                    sigla_yf = sigla_busca_yfinance(tk, mk)
+                    st.write(f"Buscando {tk} → {sigla_yf} ({mk})")  # Debug
+                    
+                    h = buscar_dados_inteligente(sigla_yf, periodo="1y", intervalo="1d")
+                    
+                    if h is not None and not h.empty and 'Close' in h.columns:
                         spot = float(h['Close'].iloc[-1])
-                        asset_temp = yf.Ticker(sigla_busca_yfinance(tk, mk))
-                        divs = asset_temp.dividends
-                        if divs is None: divs = pd.Series(dtype=float)
-                        if not divs.empty and getattr(divs.index, 'tz', None) is not None:
-                            divs = divs.copy(); divs.index = divs.index.tz_convert('UTC').tz_localize(None)
-                        ttm = float(divs[divs.index >= pd.Timestamp.now() - pd.DateOffset(years=1)].sum())
-                        liq = ttm * (1 - IR_JCP_BR * PCT_JCP_ESTIMADO) if mk == "BR" else ttm * (1 - IR_RETIDO_EUA)
-                        meses = divs.index.month.value_counts().head(4).sort_index().index.tolist() if not divs.empty else []
-                        d = {'spot': spot, 'liq': liq, 'meses': meses}
-                except Exception: d = None
-                if d and q > 0: rows.append({'tk': tk, 'q': q, 'd': d})
+                        
+                        # Buscar dividendos
+                        try:
+                            asset_temp = yf.Ticker(sigla_yf)
+                            divs = asset_temp.dividends
+                            
+                            if divs is None or divs.empty:
+                                ttm = 0.0
+                                meses = []
+                            else:
+                                # Ajustar timezone se necessário
+                                if getattr(divs.index, 'tz', None) is not None:
+                                    divs = divs.copy()
+                                    divs.index = divs.index.tz_convert('UTC').tz_localize(None)
+                                
+                                ttm = float(divs[divs.index >= pd.Timestamp.now() - pd.DateOffset(years=1)].sum())
+                                meses = divs.index.month.value_counts().head(4).sort_index().index.tolist()
+                            
+                            # Aplicar IR se necessário
+                            liq = ttm * (1 - IR_JCP_BR * PCT_JCP_ESTIMADO) if mk == "BR" else ttm * (1 - IR_RETIDO_EUA)
+                            
+                            d = {'spot': spot, 'liq': liq, 'meses': meses, 'moeda': moeda}
+                            st.success(f"✅ {tk} encontrado: {moeda}{spot:.2f}")
+                            
+                        except Exception as e:
+                            st.warning(f"⚠️ Erro ao buscar dividendos de {tk}: {e}")
+                            d = {'spot': spot, 'liq': 0.0, 'meses': [], 'moeda': moeda}
+                    else:
+                        st.error(f"❌ Sem dados para {tk} ({sigla_yf})")
+                        
+                except Exception as e:
+                    st.error(f"❌ Erro ao processar {tk}: {e}")
+                    d = None
+                
+                if d and q > 0:
+                    rows.append({'tk': tk, 'q': q, 'd': d})
+            
             if rows:
-                tot_val = 0.0; tot_renda = 0.0; cal_mes = {i: 0.0 for i in range(1, 13)}; tbl = []; lin_c = []
+                tot_val = 0.0
+                tot_renda = 0.0
+                cal_mes = {i: 0.0 for i in range(1, 13)}
+                tbl = []
+                lin_c = []
+                
                 for r in rows:
-                    v = r['q'] * r['d']['spot']; renda = r['q'] * r['d']['liq']
-                    tot_val += v; tot_renda += renda
+                    v = r['q'] * r['d']['spot']
+                    renda = r['q'] * r['d']['liq']
+                    tot_val += v
+                    tot_renda += renda
+                    
                     nm = len(r['d']['meses'])
-                    for m in r['d']['meses']: cal_mes[m] += renda / nm if nm > 0 else 0
-                    tbl.append({'Ticker': r['tk'], 'Qtd': int(r['q']), 'Preço': round(r['d']['spot'], 2), 'Valor atual': round(v, 2), 'Renda/ano': round(renda, 2), 'DY liq %': round(renda / v * 100, 2) if v > 0 else 0.0})
-                    lin_c.append(f"{r['tk']}: {int(r['q'])} ações | valor {v:,.2f} | renda/ano {renda:,.2f}")
+                    for m in r['d']['meses']:
+                        cal_mes[m] += renda / nm if nm > 0 else 0
+                    
+                    moeda_item = r['d']['moeda']
+                    tbl.append({
+                        'Ticker': r['tk'],
+                        'Qtd': int(r['q']),
+                        'Preço': f"{moeda_item} {r['d']['spot']:.2f}",
+                        'Valor atual': f"{moeda_item} {v:,.2f}",
+                        'Renda/ano': f"{moeda_item} {renda:,.2f}",
+                        'DY liq %': round(renda / v * 100, 2) if v > 0 else 0.0
+                    })
+                    lin_c.append(f"{r['tk']}: {int(r['q'])} ações | valor {moeda_item} {v:,.2f} | renda/ano {moeda_item} {renda:,.2f}")
+                
                 st.dataframe(pd.DataFrame(tbl), width='stretch', hide_index=True)
+                
+                # Detectar moeda principal
+                moeda_principal = "$" if any(r['d']['moeda'] == "$" for r in rows) else "R$"
+                
                 m1, m2, m3, m4 = st.columns(4)
-                m1.metric("Valor atual", f"R$ {tot_val:,.0f}"); m2.metric("Renda anual", f"R$ {tot_renda:,.0f}")
-                m3.metric("Renda mensal", f"R$ {tot_renda / 12:,.0f}"); m4.metric("Meta atingida", f"{(tot_renda / 12) / meta * 100:.0f}%" if meta > 0 else "N/D")
-                figc = go.Figure(go.Bar(x=MESES_ANO, y=[cal_mes[i] for i in range(1, 13)], marker_color='teal',
-                    text=[f"{cal_mes[i]:,.0f}" for i in range(1, 13)], textposition='outside'))
-                figc.update_layout(height=340, template='plotly_white', title=dict(text="<b>Seu calendário de dividendos (R$/mês)</b>", x=0.5))
+                m1.metric("Valor atual", f"{moeda_principal} {tot_val:,.0f}")
+                m2.metric("Renda anual", f"{moeda_principal} {tot_renda:,.0f}")
+                m3.metric("Renda mensal", f"{moeda_principal} {tot_renda / 12:,.0f}")
+                m4.metric("Meta atingida", f"{(tot_renda / 12) / meta * 100:.0f}%" if meta > 0 else "N/D")
+                
+                figc = go.Figure(go.Bar(x=MESES_ANO, y=[cal_mes[i] for i in range(1, 13)], 
+                                       marker_color='teal',
+                                       text=[f"{cal_mes[i]:,.0f}" for i in range(1, 13)], 
+                                       textposition='outside'))
+                figc.update_layout(height=340, template='plotly_white', 
+                                  title=dict(text=f"<b>Seu calendário de dividendos ({moeda_principal}/mês)</b>", x=0.5))
                 st.plotly_chart(figc, width='stretch')
-                lin_c.append(f"TOTAL: valor {tot_val:,.2f} | renda/ano {tot_renda:,.2f} | renda/mês {tot_renda / 12:,.2f} | meta {(tot_renda / 12) / meta * 100:.0f}%")
+                
+                lin_c.append(f"TOTAL: valor {moeda_principal} {tot_val:,.2f} | renda/ano {moeda_principal} {tot_renda:,.2f} | renda/mês {moeda_principal} {tot_renda / 12:,.2f} | meta {(tot_renda / 12) / meta * 100:.0f}%")
                 botao_relatorio("rel_cart", "relatorio_minha_carteira", "Minha Carteira — Relatório", lin_c, pd.DataFrame(tbl))
-            else: st.warning("Nenhuma posição válida.")
-    else: st.info("Nenhuma posição adicionada ainda.")
-
+            else:
+                st.warning("Nenhuma posição válida.")
+    else:
+        st.info("Nenhuma posição adicionada ainda.")
+        
 with aba7:
     st.subheader("COMPARADOR DE ATIVOS")
-    # ✅ Agora inclui todas as ações da base expandida (BR + US)
     sel = st.multiselect("Escolha até 3 tickers", [e['ticker'] for e in EMPRESAS_LISTA_TODAS], default=['TAEE11', 'O', 'AAPL'], max_selections=3)
     if sel:
         comps = []
