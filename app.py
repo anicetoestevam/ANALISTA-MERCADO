@@ -264,12 +264,7 @@ def _finalizar_figura(fig, titulo, altura=460):
         height=altura, template='plotly_white', hovermode='x unified',
         legend=dict(orientation='h', yanchor='top', y=-0.15, x=0, font=dict(size=10)),
         margin=dict(l=60, r=30, t=50, b=90))
-    return fig
-
-def _folga_eixo_y(fig, vals):
-    vmax = max(vals) * 1.25 if max(vals) > 0 else 1
-    vmin = min(0, min(vals) * 1.25)
-    fig.update_yaxes(range=[vmin, vmax])def _folga_eixo_y(fig, vals):
+    return figdef _folga_eixo_y(fig, vals):
     vmax = max(vals) * 1.25 if max(vals) > 0 else 1
     vmin = min(0, min(vals) * 1.25)
     fig.update_yaxes(range=[vmin, vmax])
@@ -279,14 +274,17 @@ def graf_preco_tetos(a):
     if hist.empty: return None
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=hist.index, y=hist['Close'], mode='lines', name='Preço Fechamento', line=dict(color='royalblue', width=2)))
-    if a['min_52w'] > 0: fig.add_hrect(y0=a['min_52w'], y1=a['preco'] * 0.95, fillcolor="red", opacity=0.05, line_width=0, annotation_text="Zona Bear (Suporte)", annotation_position="bottom right")
-    if a['max_52w'] > 0: fig.add_hrect(y0=a['preco'] * 1.05, y1=a['max_52w'], fillcolor="green", opacity=0.05, line_width=0, annotation_text="Zona Bull (Alvo)", annotation_position="top right")
+    if a['min_52w'] > 0: 
+        fig.add_hrect(y0=a['min_52w'], y1=a['preco'] * 0.95, fillcolor="red", opacity=0.05, line_width=0, annotation_text="Zona Bear (Suporte)", annotation_position="bottom right")
+    if a['max_52w'] > 0: 
+        fig.add_hrect(y0=a['preco'] * 1.05, y1=a['max_52w'], fillcolor="green", opacity=0.05, line_width=0, annotation_text="Zona Bull (Alvo)", annotation_position="top right")
     for nome, val, cor, dash in [("Teto Bazin Médio", a['tetos']['medio_4y'], 'green', 'dash'), ("Teto Bazin Projetivo", a['tetos']['proj_liq'], 'mediumseagreen', 'dashdot'), ("Valor Graham", a['v_graham'], 'orange', 'dot')]:
         if val and val > 0:
             fig.add_trace(go.Scatter(x=[hist.index[0], hist.index[-1]], y=[val, val], mode='lines', name=f"{nome} ({m}{val:.2f})", line=dict(color=cor, width=2, dash=dash)))
     if 'niveis_compra' in a:
         for nome, val, cor in [("Nível 1 Agressivo", a['niveis_compra']['n1'], 'yellow'), ("Nível 2 Moderado", a['niveis_compra']['n2'], 'orange'), ("Nível 3 Conservador", a['niveis_compra']['n3'], 'red')]:
-            if val > 0: fig.add_trace(go.Scatter(x=[hist.index[0], hist.index[-1]], y=[val, val], mode='lines', name=f"{nome} ({m}{val:.2f})", line=dict(color=cor, width=1.5, dash='dot')))
+            if val > 0: 
+                fig.add_trace(go.Scatter(x=[hist.index[0], hist.index[-1]], y=[val, val], mode='lines', name=f"{nome} ({m}{val:.2f})", line=dict(color=cor, width=1.5, dash='dot')))
     fig.update_yaxes(title_text=f"Preço ({m})")
     return _finalizar_figura(fig, f"{a['ticker']} — Preço × Tetos × Zonas de Assimetria")
 
@@ -347,7 +345,8 @@ def graf_fundamentos(a):
 
 def graf_simulacao(a, meta_mensal):
     if 'simulacao_renda' not in a or not a['simulacao_renda']: return None
-    m = a['moeda']; sim = a['simulacao_renda']
+    m = a['moeda']
+    sim = a['simulacao_renda']
     anos = [k for k in sim.keys() if k != 'inicial']
     if not anos: return None
     renda = [sim[x]['renda_anual'] for x in anos]
