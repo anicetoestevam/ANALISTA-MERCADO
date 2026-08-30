@@ -271,7 +271,7 @@ def _parse_base(raw_str, mercado):
             "ticker": t.strip(),
             "empresa": nome.strip(),
             "mercado": mercado,
-            "categoria": categoria_final.upper(), 
+            "categoria": categoria_final.upper(),
             "preco": float(p) if p else 0.0,
             "preco_teto": float(teto) if teto else 0.0,
             "dpa_projetivo": float(dpa) if dpa else 0.0,
@@ -1472,13 +1472,16 @@ with aba1:
     
     if setor_selecionado != "Todos":
         setor_map = {
-            "Bancos": ["BANCO", "FIN"],
-            "Energia": ["ENERGIA", "UTIL"],
-            "Saneamento": ["UTIL", "SANEAMENTO"],
-            "Seguros": ["SEGURO"],
-            "Telecom": ["TELECOM"]
+            "Bancos": ["BANCO", "FIN", "FINANCEIRO", "BANK"],
+            "Energia": ["ENERGIA", "UTIL", "ENERGY", "OIL", "GAS", "MLP"],
+            "Saneamento": ["UTIL", "SANEAMENTO", "WATER", "WASTE"],
+            "Seguros": ["SEGURO", "INSURANCE", "INS"],
+            "Telecom": ["TELECOM", "TELECOMM", "COMM"]
         }
         setores_alvo = setor_map.get(setor_selecionado, [])
+        categorias_disponiveis = set(e.get("categoria", "N/A").upper() for e in candidatos_base)
+        st.caption(f" Categorias disponíveis: {', '.join(sorted(categorias_disponiveis))}")
+        st.caption(f"🎯 Buscando setores: {setores_alvo}")
         candidatos_filtrados = []
         for e in candidatos_base:
             categoria = e.get("categoria", "").upper()
@@ -1506,7 +1509,8 @@ with aba1:
     top20 = sorted(cand, key=lambda x: x.get('margem_teto', 0), reverse=True)[:20] if cand else []
     
     if not top20:
-        st.warning(f"️ Nenhuma empresa encontrada para '{setor_selecionado}' no mercado '{mercado_ranking}'.")
+        st.warning(f"⚠️ Nenhuma empresa encontrada para '{setor_selecionado}' no mercado '{mercado_ranking}'.")
+        st.info("💡 Dica: Tente selecionar 'Todos' no setor para ver todos os tickers disponíveis.")
     else:
         if st.checkbox("Enriquecer com Payout (atual + médio dos últimos 6 anos) e DPA projetivo atuais + médio dos últimos 6 anos"):
             with st.spinner("Consultando Yahoo Finance..."):
@@ -1549,9 +1553,44 @@ with aba1:
             }
             df_final = df_top20.rename(columns={k: v for k, v in rename_dict.items() if k in df_top20.columns})
             st.dataframe(df_final, width='stretch', hide_index=True)
+            st.caption("💡 **Payout Atual** = TTM | **Payout Méd 6y** = média 6 anos. < 60% saudável | 60–90% alerta ️ | > 100% .")
         except Exception as ex:
             st.error(f"Erro ao processar dados: {ex}")
-
+            st.write(f"Debug: {len(top20)} itens encontrados")
+            if top20:
+                st.write("Primeiro item:", top20[0])
+    
+    st.markdown("---")
+    st.subheader("GARIMPO DE MÍNICAS (Top 20 próximas da mínima anual)")
+    if st.button("Escanear mínimas agora (pode levar ~1 min)"):
+        with st.spinner("Escaneando 52 semanas + payout atual/médio..."):
+            st.session_state['garimpo'] = garimpo_minimas(mf)
+    
+    if 'garimpo' in st.session_state and st.session_state['garimpo']:
+        try:
+            df_garimpo = pd.DataFrame(st.session_state['garimpo']).copy()
+            if 'Payout Atual %' in df_garimpo.columns:
+                df_garimpo['Payout Atual %'] = df_garimpo['Payout Atual %'].apply(_fmt_payout)
+            if 'Payout Méd 6y %' in df_garimpo.columns:
+                df_garimpo['Payout Méd 6y %'] = df_garimpo['Payout Méd 6y %'].apply(_fmt_payout)
+            colunas_garimpo = ['Ticker', 'Mercado', 'Categoria', 'Status', 'Preço', 'Mín 52w',
+                              'Dist Mín %', 'Draw ATH %', 'RSI', 'Yield %', 'Payout Atual %',
+                              'Payout Méd 6y %', 'Teto', 'Abaixo Teto', 'Score']
+            colunas_garimpo = [c for c in colunas_garimpo if c in df_garimpo.columns]
+            st.dataframe(df_garimpo[colunas_garimpo], width='stretch', hide_index=True)
+            st.caption("💡 **Payout Atual** = TTM | **Payout Méd 6y** = média de 6 anos.")
+            st.markdown("### Comentário do Analista — Garimpo de Mínimas")
+            for mk_, moi_ in (("BR", "R$"), ("US", "$")):
+                sub = [{'ticker': r['Ticker'], 'preco': r['Preço'], 'dy': r['Yield %']} 
+                       for r in st.session_state['garimpo'] if r.get('Mercado') == mk_]
+                if sub:
+                    txt = comentario_analista(sub, moi_, "Carteiras sugeridas", capital)
+                    if txt: 
+                        st.markdown(txt)
+            botao_relatorio("rel_garimpo", "relatorio_garimpo", "Garimpo de Mínimas — Relatório", [], df_garimpo)
+        except Exception as ex:
+            st.error(f"Erro ao exibir garimpo: {ex}")
+            
 with aba2:
     st.subheader("RESUMO MDI — pagamentos por mês")
     cal = calendario_mdi(mf)
@@ -1601,6 +1640,7 @@ with aba4:
             st.session_state[cache_key] = (tb, a, info)
         else:
             tb, a, info = st.session_state[cache_key]
+        
         if a:
             st.subheader(f"{a['ticker']} — {a['moeda']}{a['preco']:.2f} | {a['ver_dt']}")
             st.dataframe(pd.DataFrame([tb]), width='stretch', hide_index=True)
@@ -1608,9 +1648,9 @@ with aba4:
             if not a['is_future']:
                 c1, c2 = st.columns(2)
                 with c1:
-                    with st.expander("RADAR DE VOLATILIDADE", expanded=True):
+                    with st.expander("RADAR DE VOLATILIDADE", expanded=True): 
                         st.markdown(md_radar(a))
-                    with st.expander("ESTRATÉGIA DE COMPRA ESCALONADA", expanded=True):
+                    with st.expander("ESTRATÉGIA DE COMPRA ESCALONADA", expanded=True): 
                         st.markdown(md_estrategia(a))
                     with st.expander("ASSIMETRIA BEAR & BULL", expanded=True):
                         bear_bull_result = md_bear_bull(a)
@@ -1620,12 +1660,12 @@ with aba4:
                 with c2:
                     sm = md_simulador(a, meta)
                     if sm:
-                        with st.expander("SIMULADOR DE RENDA PASSIVA", expanded=True):
+                        with st.expander("SIMULADOR DE RENDA PASSIVA", expanded=True): 
                             st.markdown(sm)
-                    with st.expander("PARECER CNPI/CFA + RECOMENDAÇÃO", expanded=True):
+                    with st.expander("PARECER CNPI/CFA + RECOMENDAÇÃO", expanded=True): 
                         st.markdown(md_parecer_recomendacao(a, vered))
                     cc = covered_call_sugerida(sigla, a['preco'])
-                    if not cc:
+                    if not cc: 
                         cc = covered_call_simulada(sigla, a['preco'], a['vol_1y'] if a['vol_1y'] > 0 else 25.0)
                     if cc:
                         with st.expander("COVERED CALL SUGERIDA (Renda Extra)", expanded=True):
@@ -1662,13 +1702,13 @@ with aba4:
                     txt_bear_bull = (md_bear_bull(a)[0] if md_bear_bull(a) else "")
                     txt_parecer = (md_parecer_recomendacao(a, vered) or "")
                     relatorio_linhas = [f"{a['ticker']} — Relatório Fundamentalista"] + \
-                        txt_radar.splitlines() + \
-                        txt_estrat.splitlines() + \
-                        txt_bear_bull.splitlines() + \
-                        txt_parecer.splitlines()
+                                       txt_radar.splitlines() + \
+                                       txt_estrat.splitlines() + \
+                                       txt_bear_bull.splitlines() + \
+                                       txt_parecer.splitlines()
                     pd.DataFrame({"Relatorio": relatorio_linhas}).to_excel(w, sheet_name="Analise", index=False)
                 st.download_button(
-                    " Baixar Excel (.xlsx)",
+                    "📊 Baixar Excel (.xlsx)",
                     out.getvalue(),
                     f"Relatorio_{a['ticker']}.xlsx",
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -1676,11 +1716,11 @@ with aba4:
                 )
             except Exception as e:
                 st.error(f"Erro ao gerar relatório Excel: {e}")
-        else:
+        else: 
             st.error(f"❌ Não foi possível carregar {sigla}. Verifique se o ticker está correto.")
-    else:
+    else: 
         st.info("👈 Digite um ticker na barra lateral e clique em 'Analisar Ativo'.")
-
+        
 with aba5:
     st.subheader("CENTRAL DE OPÇÕES")
     tick_op = st.text_input("Ticker para opções", value=ticker_input if ticker_input else "AAPL").upper()
@@ -1888,7 +1928,6 @@ with aba7:
     st.caption("Compare até 5 ativos lado a lado com métricas fundamentalistas e técnicas")
     
     opcoes_tickers = [e['ticker'] for e in EMPRESAS_LISTA_TODAS]
-    
     defaults_candidatos = ['TAEE11', 'O', 'AAPL', 'VALE3', 'JPM', 'ITUB4', 'VZ', 'KO']
     defaults_validos = [t for t in defaults_candidatos if t in opcoes_tickers][:3]
     if not defaults_validos and opcoes_tickers:
@@ -1907,7 +1946,6 @@ with aba7:
         comps = []
         erros = []
         
-        # Barra de progresso para carregamento
         if len(sel) > 1:
             prog = st.progress(0.0, text="Carregando dados...")
         
@@ -1916,15 +1954,7 @@ with aba7:
                 local = EMPRESAS_DICT.get(tk)
                 mk = local['mercado'] if local else ("BR" if any(c.isdigit() for c in tk) else "US")
                 sigla = sigla_busca_yfinance(tk, mk)
-                
-                # Buscar dados (3 valores: tabela, analise, info)
-                tbx, ax, info = buscar_dados_ticker(
-                    sigla, 
-                    capital, 
-                    qtd, 
-                    capital * RISCO_PCT_PADRAO, 
-                    meta
-                )
+                tbx, ax, info = buscar_dados_ticker(sigla, capital, qtd, capital * RISCO_PCT_PADRAO, meta)
                 
                 if ax:
                     comps.append(ax)
@@ -1954,7 +1984,7 @@ with aba7:
                 margem_teto = round((a['tetos']['medio_4y'] - a['preco']) / a['preco'] * 100, 1) if a['tetos']['medio_4y'] > 0 else 0.0
                 dados_comp.append({
                     'Ticker': a['ticker'],
-                    'Mercado': '🇧' if a['mercado'] == 'BR' else '🇺🇸',
+                    'Mercado': '🇧🇷' if a['mercado'] == 'BR' else '🇸',
                     'Preço': f"{a['moeda']}{a['preco']:.2f}",
                     'DY Líq %': round(a['dys']['proj_liq'], 2),
                     'DY Médio 6y %': round(a['dy_medio_6y'], 2),
@@ -1976,7 +2006,6 @@ with aba7:
             metricas_plot = ['DY Líq %', 'Margem Teto %', 'ROE %', 'Payout %', 'CAGR 5y %']
             df_plot = dfc[['Ticker'] + metricas_plot].copy()
             
-            # Converter colunas para numérico (remover % se houver)
             for col in metricas_plot:
                 df_plot[col] = pd.to_numeric(df_plot[col], errors='coerce')
             
@@ -2008,66 +2037,16 @@ with aba7:
             c1, c2, c3, c4 = st.columns(4)
             
             idx_dy = dfc['DY Líq %'].idxmax()
-            c1.metric(
-                "Maior DY Líquido", 
-                f"{dfc.loc[idx_dy, 'Ticker']}", 
-                f"{dfc.loc[idx_dy, 'DY Líq %']:.2f}%"
-            )
+            c1.metric("Maior DY Líquido", f"{dfc.loc[idx_dy, 'Ticker']}", f"{dfc.loc[idx_dy, 'DY Líq %']:.2f}%")
             
             idx_margem = dfc['Margem Teto %'].idxmax()
-            c2.metric(
-                "Maior Margem de Segurança", 
-                f"{dfc.loc[idx_margem, 'Ticker']}", 
-                f"{dfc.loc[idx_margem, 'Margem Teto %']:+.1f}%"
-            )
+            c2.metric("Maior Margem de Segurança", f"{dfc.loc[idx_margem, 'Ticker']}", f"{dfc.loc[idx_margem, 'Margem Teto %']:+.1f}%")
             
             idx_roe = dfc['ROE %'].idxmax()
-            c3.metric(
-                "Maior ROE", 
-                f"{dfc.loc[idx_roe, 'Ticker']}", 
-                f"{dfc.loc[idx_roe, 'ROE %']:.1f}%"
-            )
+            c3.metric("Maior ROE", f"{dfc.loc[idx_roe, 'Ticker']}", f"{dfc.loc[idx_roe, 'ROE %']:.1f}%")
             
             idx_vol = dfc['Vol 1y %'].idxmin()
-            c4.metric(
-                "Menor Volatilidade", 
-                f"{dfc.loc[idx_vol, 'Ticker']}", 
-                f"{dfc.loc[idx_vol, 'Vol 1y %']:.1f}%"
-            )
-            
-            if len(comps) >= 2 and len(comps) <= 5:
-                st.markdown("### 🎯 Perfil dos Ativos (normalizado 0-100)")
-                
-                # Normalizar métricas para escala 0-100
-                df_norm = dfc[['Ticker', 'DY Líq %', 'Margem Teto %', 'ROE %', 'CAGR 5y %']].copy()
-                
-                for col in ['DY Líq %', 'Margem Teto %', 'ROE %', 'CAGR 5y %']:
-                    max_val = df_norm[col].max()
-                    min_val = df_norm[col].min()
-                    if max_val > min_val:
-                        df_norm[col] = ((df_norm[col] - min_val) / (max_val - min_val)) * 100
-                    else:
-                        df_norm[col] = 50
-                
-                fig_radar = go.Figure()
-                
-                for idx, row in df_norm.iterrows():
-                    fig_radar.add_trace(go.Scatterpolar(
-                        r=[row['DY Líq %'], row['Margem Teto %'], row['ROE %'], row['CAGR 5y %'], row['DY Líq %']],
-                        theta=['DY Líq', 'Margem Teto', 'ROE', 'CAGR 5y', 'DY Líq'],
-                        fill='toself',
-                        name=row['Ticker']
-                    ))
-                
-                fig_radar.update_layout(
-                    polar=dict(
-                        radialaxis=dict(visible=True, range=[0, 100])
-                    ),
-                    height=400,
-                    template='plotly_white',
-                    title=dict(text="<b>Perfil Comparativo Normalizado</b>", x=0.5)
-                )
-                st.plotly_chart(fig_radar, width='stretch')
+            c4.metric("Menor Volatilidade", f"{dfc.loc[idx_vol, 'Ticker']}", f"{dfc.loc[idx_vol, 'Vol 1y %']:.1f}%")
             
             linhas_rel = [
                 f"{a['ticker']}: DY liq {a['dys']['proj_liq']:.2f}% | "
@@ -2075,7 +2054,7 @@ with aba7:
                 f"ROE {a['roe']:.1f}% | vol {a['vol_1y']:.1f}%" 
                 for a in comps
             ]
-            botao_relatorio("rel_comp", "relatorio_comparador", "Comparador — Relatório", linhas_rel, dfc)
+            botao_relatorio("rel_comp", "relatorio_comparador", "Comparador — Relatório", linhas_rel, dfc)   
             
 with aba8:
     st.subheader("⚡ ANÁLISE DE DAY TRADE")
@@ -2087,7 +2066,7 @@ with aba8:
             render_aba_daytrade(sigla_dt, capital, risco_pct)
 
 with aba9:
-    st.subheader("💰 PAYOUT & DPA — Teto Bazin (🇧🇷 6% | 🇺🇸 5%) + Mínimas Anuais")
+    st.subheader("💰 PAYOUT & DPA — Teto Bazin (🇧🇷 6% | 🇺 5%) + Mínimas Anuais")
     st.caption("Preço atual vs Teto Bazin • Mínimas: 52w + 4/6 anos • ROE + Payout + DY comparativos")
     col1, col2, col3 = st.columns(3)
     with col1:
@@ -2121,7 +2100,7 @@ with aba9:
                 pares.append((sigla_busca_yfinance(t, mk), mk, t))
         
         if not pares:
-            st.warning("Universo vazio.")
+            st.warning("⚠️ Universo vazio.")
         else:
             prog = st.progress(0.0)
             rows = []
@@ -2146,8 +2125,8 @@ with aba9:
                 st.session_state["payout_analise"] = dfp
                 st.session_state["anos_min"] = sorted({a for r_ in rows for a in r_["mins_anuais"]})[-6:]
             else:
-                st.error("Sem dados válidos.")
-
+                st.error(" Sem dados válidos.")
+    
     if "payout_analise" in st.session_state:
         dfp = st.session_state["payout_analise"].copy()
         anos = st.session_state.get("anos_min", [])
@@ -2158,20 +2137,20 @@ with aba9:
         if so_teto:
             dfp = dfp[dfp["abaixo_teto"] == True]
         if dfp.empty:
-            st.warning("️ Nenhuma empresa passa nos filtros. Tente reduzir o ROE mínimo ou desmarcar filtros.")
+            st.warning("⚠️ Nenhuma empresa passa nos filtros. Tente reduzir o ROE mínimo ou desmarcar filtros.")
         else:
             c1, c2, c3, c4 = st.columns(4)
             c1.metric("Abaixo do Teto Bazin", f"{int(dfp['abaixo_teto'].sum())} de {len(dfp)}")
             if not dfp["margem_teto_proj"].dropna().empty:
                 bm = dfp.loc[dfp["margem_teto_proj"].idxmax()]
-                c2.metric("🏆 Maior margem ao teto", f"{bm['margem_teto_proj']:+.1f}%", bm["ticker"])
+                c2.metric(" Maior margem ao teto", f"{bm['margem_teto_proj']:+.1f}%", bm["ticker"])
             bp = dfp[(dfp["payout_atual"].notna()) & (dfp["payout_atual"] <= PAYOUT_MAX_PREMIUM)]
             if not bp.empty:
                 b = bp.loc[bp["payout_atual"].idxmax()]
                 c3.metric("🏆 Melhor payout ≤70%", f"{b['payout_atual']:.1f}%", b["ticker"])
             if not dfp["roe"].dropna().empty:
                 br = dfp.loc[dfp["roe"].idxmax()]
-                c4.metric("🏆 Maior ROE", f"{br['roe']:.1f}%", br["ticker"])
+                c4.metric(" Maior ROE", f"{br['roe']:.1f}%", br["ticker"])
             disp = dfp.copy()
             disp["moeda"] = disp["mercado"].map({"BR": "R$", "US": "$"})
             money = ["dpa_este_ano", "dpa_4y", "dpa_proj", "teto_4y", "teto_proj", "min_52w", "preco"] + [f"min_{a}" for a in anos]
@@ -2182,7 +2161,7 @@ with aba9:
             def bg_payout(v):
                 if v is None or (isinstance(v, float) and pd.isna(v)): return ""
                 try:
-                    num = float(str(v).replace('%', '').replace('⚠️', '').replace('🚨', '').strip())
+                    num = float(str(v).replace('%', '').replace('️', '').replace('🚨', '').strip())
                     return "background-color:#ffcccc" if num > 100 else "background-color:#ffe0b3" if num > 90 else "background-color:#ccffcc" if num <= PAYOUT_MAX_PREMIUM else ""
                 except: return ""
             def bg_roe(v):
@@ -2217,11 +2196,13 @@ with aba9:
             st.plotly_chart(fig, use_container_width=True)
             botao_relatorio("rel_payout", "relatorio_payout_dpa", "Payout & DPA & Teto Bazin — Relatório",
                 [f"{r_['ticker']}: ROE {r_['roe']:.1f}% | payout {r_['payout_atual']:.1f}% | margem teto {r_['margem_teto_proj']:+.1f}%" for _, r_ in dfp.iterrows()], dfp)
+            
+            
 with aba10:
     st.subheader(" Motor de Machine Learning - Versão Avançada")
     st.caption("Múltiplos algoritmos + Métricas avançadas + Visualizações profissionais")
     if not HAS_ML:
-        st.warning("⚠️ Módulo `motor_ml` não encontrado. Verifique se o arquivo `motor_ml.py` existe.")
+        st.warning("️ Módulo `motor_ml` não encontrado. Verifique se o arquivo `motor_ml.py` existe.")
     else:
         col1, col2, col3 = st.columns([2, 1, 1])
         with col1:
@@ -2230,7 +2211,7 @@ with aba10:
             horizon = st.selectbox("Horizonte (dias)", [1, 2, 4, 8, 24], index=2)
         with col3:
             auto_train = st.checkbox("Auto-retrain", value=True)
-        if st.button("Treinar/Atualizar Modelo", type="primary"):
+        if st.button("🔍 Treinar/Atualizar Modelo", type="primary"):
             with st.spinner(f"Treinando modelos para {tk_ml}..."):
                 ml = ClassificadorDeMercado(tk_ml, horizonte_dias=horizon)
                 ok, resultado = ml.treinar(forcar_retreino=True)
@@ -2257,17 +2238,17 @@ with aba10:
                         st.markdown(f"- `{feat}`: **{imp:.3f}**")
                 img_fi = ml.gerar_grafico_feature_importance()
                 if img_fi:
-                    st.markdown("###  Gráfico de Importância das Features")
+                    st.markdown("### 📊 Gráfico de Importância das Features")
                     st.image(img_fi, use_container_width=True)
                 img_cm = ml.gerar_grafico_confusion_matrix()
                 if img_cm:
-                    st.markdown("### Matriz de Confusão")
+                    st.markdown("### 🎯 Matriz de Confusão")
                     st.image(img_cm, use_container_width=True)
                     st.caption("Diagonal principal = previsões corretas | Fora da diagonal = erros")
             else:
                 st.error(f"❌ {resultado.get('erro', 'Erro desconhecido')}")
         st.markdown("---")
-        if st.button("Prever Agora", type="secondary"):
+        if st.button("🎯 Prever Agora", type="secondary"):
             ml = st.session_state.get(f'ml_{tk_ml}')
             if not ml:
                 ml = ClassificadorDeMercado(tk_ml, horizonte_dias=horizon)
@@ -2287,7 +2268,7 @@ with aba10:
                 m2.metric("P(Alta)", f"{pred['probabilidade_alta']:.1%}")
                 m3.metric("P(Baixa)", f"{pred['probabilidade_baixa']:.1%}")
                 m4.metric("Confiança", f"{pred['confianca']:.1%}")
-                signal_color = {"COMPRA": "🟢", "VENDA": "🔴", "NEUTRO": "⚪"}
+                signal_color = {"COMPRA": "🟢", "VENDA": "🔴", "NEUTRO": ""}
                 st.markdown(f"### SINAL: {signal_color.get(pred['sinal'].split()[0], '')} **{pred['sinal']}**")
                 st.markdown("**Regime de Mercado Atual:**")
                 st.markdown(f"- Regime: **{regime['regime']}**")
@@ -2297,7 +2278,7 @@ with aba10:
             else:
                 st.error(pred.get('erro', 'Erro desconhecido'))
         st.markdown("---")
-        with st.expander("📚 Como Funciona Este Modelo? (Explicações para o Investidor)", expanded=False):
+        with st.expander(" Como Funciona Este Modelo? (Explicações para o Investidor)", expanded=False):
             st.markdown("""
             ## 🧠 Entenda o Modelo de Machine Learning
             Este não é um modelo "caixa preta". Cada decisão técnica tem justificativa financeira.
@@ -2315,12 +2296,12 @@ with aba10:
             ### ⚠️ Lembre-se
             Isso é um dado de Machine Learning, então veja outros fatores.
             """)
-
+            
 with aba11:
     st.subheader("🎯 Recomendações Inteligentes (ML + Opções + Dividendos + Day Trade)")
     st.caption("Sistema integrado que combina Machine Learning com análise técnica e fundamentalista")
     ticker_rec = st.text_input("Ticker para análise completa", value=ticker_input if ticker_input else "PETR4").upper()
-    if st.button("🔍 Gerar Recomendações Completas", type="primary"):
+    if st.button(" Gerar Recomendações Completas", type="primary"):
         if not HAS_ML:
             st.error("⚠️ Módulo ML não disponível. Verifique se `motor_ml.py` existe.")
             st.stop()
@@ -2366,18 +2347,18 @@ with aba11:
                     st.markdown(f"**Alvo:** {moeda}{day_trade['alvo']:.2f}")
                     st.markdown(f"**Risco/Retorno:** 1:{day_trade['risco_retorno']:.1f}")
             st.markdown("---")
-            with st.expander("🧠 Detalhes da Previsão ML"):
+            with st.expander(" Detalhes da Previsão ML"):
                 st.markdown(f"**Sinal:** {recs['previsao_ml']['sinal']}")
                 st.markdown(f"**Confiança:** {recs['previsao_ml']['confianca']:.1%}")
                 st.markdown(f"**P(Alta):** {recs['previsao_ml']['probabilidade_alta']:.1%}")
                 st.markdown(f"**P(Baixa):** {recs['previsao_ml']['probabilidade_baixa']:.1%}")
                 if 'metricas' in recs['previsao_ml'] and 'top_features' in recs['previsao_ml']['metricas']:
-                    st.markdown("**Top 3 Features Mais Importantes:**")
+                    st.mreturn tabela, analise, infoarkdown("**Top 3 Features Mais Importantes:**")
                     for feat, imp in recs['previsao_ml']['metricas']['top_features'].items():
                         st.markdown(f"- `{feat}`: {imp:.3f}")
             st.warning("⚠️ **Aviso:** Estas recomendações são baseadas em análise quantitativa e não constituem recomendação de investimento.")
-
-with st.expander("📊 GRADE DE COTAÇÃO (Clique para expandir)", expanded=False):
+            
+with st.expander(" GRADE DE COTAÇÃO (Clique para expandir)", expanded=False):
     st.subheader("Grade de Cotação - Todas as Ações")
     st.caption("Preço atual, variação %, preço teto, DPA projetivo, DY projetivo, margem de segurança e próximo MDI")
     
@@ -2385,7 +2366,7 @@ with st.expander("📊 GRADE DE COTAÇÃO (Clique para expandir)", expanded=Fals
     with col1:
         filtro_mercado = st.selectbox("Mercado", ["Todos", "Brasil", "EUA"])
     with col2:
-        filtro_setor = st.selectbox("Setor", ["Todos", "Bancos", "Energia", "Seguros", "Saneamento", "Telecom"])
+        filtro_setor = st.selectbox("Setor", ["Todos", "Bancos", "Energia", "Seguros", "Saneamento", "Telecom", "REITs", "Utilities", "High Yield"])
     with col3:
         ordenar_por = st.selectbox("Ordenar por", ["Maior DY Projetivo", "Maior Margem Segurança", "Maior DPA Projetivo", "Menor Preço"])
     
@@ -2398,68 +2379,91 @@ with st.expander("📊 GRADE DE COTAÇÃO (Clique para expandir)", expanded=Fals
     
     if filtro_setor != "Todos":
         setor_map = {
-            "Bancos": ["BANCO", "FIN"],
-            "Energia": ["ENERGIA", "UTIL"],
-            "Seguros": ["SEGURO"],
-            "Saneamento": ["UTIL", "SANEAMENTO"],
-            "Telecom": ["TELECOM"]
+            "Bancos": ["BANCO", "FIN", "FINANCEIRO", "BANK"],
+            "Energia": ["ENERGIA", "UTIL", "ENERGY", "OIL", "GAS", "MLP"],
+            "Seguros": ["SEGURO", "INSURANCE", "INS"],
+            "Saneamento": ["SANEAMENTO", "SANIT", "WATER", "UTIL", "WASTE"],
+            "Telecom": ["TELECOM", "TELECOMM", "COMM"],
+            "REITs": ["REIT", "REAL ESTATE"],
+            "Utilities": ["UTIL", "ELETRICA", "GAS"],
+            "High Yield": ["HIGHY", "HIGH YIELD"]
         }
         setores_alvo = setor_map.get(filtro_setor, [])
-        empresas_filtradas = [e for e in empresas_filtradas if any(s in e.get("categoria", "").upper() for s in setores_alvo)]
+        empresas_filtradas = [
+            e for e in empresas_filtradas 
+            if any(s in e.get("categoria", "").upper() for s in setores_alvo)
+        ]
     
-    st.info(f"🔍 Carregando dados de {len(empresas_filtradas)} empresas...")
-    dados_empresas = []
-    for e in empresas_filtradas:
-        if e["preco"] <= 0: continue
-        sigla = sigla_busca_yfinance(e["ticker"], e["mercado"])
-        tb, a = buscar_dados_ticker(sigla, capital, qtd, capital * RISCO_PCT_PADRAO, meta)
-        if a:
+    st.info(f"🔍 {len(empresas_filtradas)} empresas encontradas com os filtros selecionados")
+    
+    if len(empresas_filtradas) == 0:
+        st.warning("⚠️ Nenhuma empresa encontrada com os filtros selecionados.")
+        st.info("💡 Dica: Tente selecionar 'Todos' no mercado ou setor para ver todas as empresas disponíveis.")
+    else:
+        dados_empresas = []
+        for e in empresas_filtradas:
+            if e["preco"] <= 0:
+                continue
+            
+            preco_teto = e.get("preco_teto", 0)
+            preco_base = e.get("preco", 0)
+            dpa_proj = e.get("dpa_projetivo", 0)
+            dy_proj = e.get("dy_projetivo", 0)
+            margem_seg = ((preco_teto - preco_base) / preco_teto * 100) if preco_teto > 0 else 0
+            
             dados_empresas.append({
                 "ticker": e["ticker"],
                 "empresa": e["empresa"],
                 "categoria": e["categoria"],
                 "mercado": e["mercado"],
-                "preco": a["preco"],
-                "variacao_pct": a["variacao_pct"],
-                "preco_teto": a["preco_teto_bazin"],
-                "dpa_projetivo": a["dpa_proj_ttm_liq"],
-                "dy_projetivo": a["dys"]["proj_liq"],
-                "dy_medio_6y": a["dy_medio_6y"],
-                "margem_seguranca": a["margem_seguranca"],
-                "proximo_mdi": a["proximo_mdi"],
-                "moeda": a["moeda"]
+                "preco_base": preco_base,
+                "preco_teto": preco_teto,
+                "dpa_projetivo": dpa_proj,
+                "dy_projetivo": dy_proj,
+                "margem_seguranca": margem_seg,
+                "mdi": e.get("mdi", "N/A"),
+                "moeda": "R$" if e["mercado"] == "BR" else "$",
+                "paga_div": "Sim" if dy_proj > 0 else "Não"
             })
-    if ordenar_por == "Maior DY Projetivo":
-        dados_empresas.sort(key=lambda x: x["dy_projetivo"], reverse=True)
-    elif ordenar_por == "Maior Margem Segurança":
-        dados_empresas.sort(key=lambda x: x["margem_seguranca"], reverse=True)
-    elif ordenar_por == "Maior DPA Projetivo":
-        dados_empresas.sort(key=lambda x: x["dpa_projetivo"], reverse=True)
-    elif ordenar_por == "Menor Preço":
-        dados_empresas.sort(key=lambda x: x["preco"])
-    df_grade = pd.DataFrame(dados_empresas)
-    if not df_grade.empty:
-        df_grade["Preço"] = df_grade.apply(lambda x: f"{x['moeda']}{x['preco']:.2f}", axis=1)
-        df_grade["Variação %"] = df_grade["variacao_pct"].apply(lambda x: f"{x:+.2f}%")
-        df_grade["Preço Teto"] = df_grade.apply(lambda x: f"{x['moeda']}{x['preco_teto']:.2f}" if x['preco_teto'] > 0 else "N/A", axis=1)
-        df_grade["DPA Projetivo"] = df_grade.apply(lambda x: f"{x['moeda']}{x['dpa_projetivo']:.4f}", axis=1)
-        df_grade["DY Projetivo %"] = df_grade["dy_projetivo"].apply(lambda x: f"{x:.2f}%")
-        df_grade["DY Médio 6y %"] = df_grade["dy_medio_6y"].apply(lambda x: f"{x:.2f}%")
-        df_grade["Margem Seg. %"] = df_grade["margem_seguranca"].apply(lambda x: f"{x:+.1f}%")
-        mn = {1: "Jan", 2: "Fev", 3: "Mar", 4: "Abr", 5: "Mai", 6: "Jun", 
-              7: "Jul", 8: "Ago", 9: "Set", 10: "Out", 11: "Nov", 12: "Dez"}
-        df_grade["Próx. MDI"] = df_grade["proximo_mdi"].apply(lambda x: mn.get(x, "N/A") if x else "N/A")
-        colunas_exibir = ["ticker", "empresa", "categoria", "Preço", "Variação %", "Preço Teto", 
-                         "DPA Projetivo", "DY Projetivo %", "DY Médio 6y %", "Margem Seg. %", "Próx. MDI"]
-        st.dataframe(
-            df_grade[colunas_exibir].rename(columns={
-                "ticker": "Ticker",
-                "empresa": "Empresa",
-                "categoria": "Setor"
-            }),
-            width='stretch',
-            hide_index=True
-        )
-        st.caption(f"✅ Total: {len(df_grade)} empresas | Ordenado por: {ordenar_por}")
-    else:
-        st.warning("Nenhuma empresa encontrada com os filtros selecionados.")
+        
+        if not dados_empresas:
+            st.error("❌ Nenhuma empresa com dados válidos encontrados.")
+        else:
+            if ordenar_por == "Maior DY Projetivo":
+                dados_empresas.sort(key=lambda x: x["dy_projetivo"], reverse=True)
+            elif ordenar_por == "Maior Margem Segurança":
+                dados_empresas.sort(key=lambda x: x["margem_seguranca"], reverse=True)
+            elif ordenar_por == "Maior DPA Projetivo":
+                dados_empresas.sort(key=lambda x: x["dpa_projetivo"], reverse=True)
+            elif ordenar_por == "Menor Preço":
+                dados_empresas.sort(key=lambda x: x["preco_base"])
+            
+            df_grade = pd.DataFrame(dados_empresas)
+            
+            df_grade["Preço Atual"] = df_grade.apply(lambda x: f"{x['moeda']}{x['preco_base']:.2f}", axis=1)
+            df_grade["Preço Teto"] = df_grade.apply(lambda x: f"{x['moeda']}{x['preco_teto']:.2f}" if x['preco_teto'] > 0 else "N/A", axis=1)
+            df_grade["DPA Projetivo"] = df_grade.apply(lambda x: f"{x['moeda']}{x['dpa_projetivo']:.4f}" if x['dpa_projetivo'] > 0 else "N/A", axis=1)
+            df_grade["DY Projetivo %"] = df_grade["dy_projetivo"].apply(lambda x: f"{x:.2f}%" if x > 0 else "0.00%")
+            df_grade["Margem Seg. %"] = df_grade["margem_seguranca"].apply(lambda x: f"{x:+.1f}%")
+            
+            mn = {1: "Jan", 2: "Fev", 3: "Mar", 4: "Abr", 5: "Mai", 6: "Jun", 
+                  7: "Jul", 8: "Ago", 9: "Set", 10: "Out", 11: "Nov", 12: "Dez"}
+            df_grade["Próx. MDI"] = df_grade["mdi"].apply(lambda x: mn.get(x, x) if isinstance(x, int) else str(x))
+            
+            colunas_exibir = ["ticker", "empresa", "categoria", "Preço Atual", "Preço Teto", 
+                            "DPA Projetivo", "DY Projetivo %", "Margem Seg. %", "Próx. MDI", "paga_div"]
+            
+            st.dataframe(
+                df_grade[colunas_exibir].rename(columns={
+                    "ticker": "Ticker",
+                    "empresa": "Empresa",
+                    "categoria": "Setor",
+                    "paga_div": "Paga Div."
+                }),
+                width='stretch',
+                hide_index=True,
+                use_container_width=True
+            )
+            
+            st.caption(f"✅ Total: {len(df_grade)} empresas carregadas | Ordenado por: {ordenar_por}")
+            st.info("💡 Dica: Clique em um ticker na barra lateral para ver análise detalhada no Raio-X")
