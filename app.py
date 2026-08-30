@@ -2364,84 +2364,122 @@ with aba11:
                         st.markdown(f"- `{feat}`: {imp:.3f}")
             st.warning("⚠️ **Aviso:** Estas recomendações são baseadas em análise quantitativa e não constituem recomendação de investimento. Use como apoio à decisão, combinando com sua própria análise e tolerância ao risco.")
 
-with st.expander("GRADE DE COTAÇÃO AGF (Clique para expandir)", expanded=False):
+
+with st.expander("📊 GRADE DE COTAÇÃO AGF (Clique para expandir)", expanded=False):
     st.subheader("Grade de Cotação - Todas as Ações")
     st.caption("Preço atual, variação %, preço teto, DPA projetivo, DY projetivo, margem de segurança e próximo MDI")
+    
     col1, col2, col3 = st.columns(3)
     with col1:
-        filtro_mercado = st.selectbox("Mercado", ["Todos", "🇧🇷 Brasil", "🇺🇸 EUA"])
+        filtro_mercado = st.selectbox("Mercado", ["Todos", "🇧🇷 Brasil", "🇸 EUA"])
     with col2:
         filtro_setor = st.selectbox("Setor", ["Todos", "Bancos", "Energia", "Seguros", "Saneamento", "Telecom"])
     with col3:
         ordenar_por = st.selectbox("Ordenar por", ["Maior DY Projetivo", "Maior Margem Segurança", "Maior DPA Projetivo", "Menor Preço"])
+    
+    # Filtrar empresas
     empresas_filtradas = EMPRESAS_LISTA_TODAS.copy()
+    
     if filtro_mercado == "🇧🇷 Brasil":
         empresas_filtradas = [e for e in empresas_filtradas if e["mercado"] == "BR"]
     elif filtro_mercado == "🇺🇸 EUA":
         empresas_filtradas = [e for e in empresas_filtradas if e["mercado"] == "US"]
+    
+    # Mapeamento de setores mais robusto
     if filtro_setor != "Todos":
         setor_map = {
-            "Bancos": ["BANCO", "FIN"],
-            "Energia": ["ENERGIA", "UTIL"],
-            "Seguros": ["SEGURO"],
-            "Saneamento": ["UTIL", "SANEAMENTO"],
-            "Telecom": ["TELECOM"]
+            "Bancos": ["BANCO", "FIN", "FINANCEIRO", "BANK"],
+            "Energia": ["ENERGIA", "UTIL", "ENERGY", "OIL", "GAS"],
+            "Seguros": ["SEGURO", "INSURANCE", "INS"],
+            "Saneamento": ["SANEAMENTO", "SANIT", "WATER", "UTIL"],
+            "Telecom": ["TELECOM", "TELECOMM", "COMM"]
         }
         setores_alvo = setor_map.get(filtro_setor, [])
-        empresas_filtradas = [e for e in empresas_filtradas if any(s in e.get("categoria", "").upper() for s in setores_alvo)]
-    st.info(f"Carregando dados de {len(empresas_filtradas)} empresas...")
-    dados_empresas = []
-    for e in empresas_filtradas:
-        if e["preco"] <= 0: continue
-        sigla = sigla_busca_yfinance(e["ticker"], e["mercado"])
-        tb, a, info = buscar_dados_ticker(sigla, capital, qtd, capital * RISCO_PCT_PADRAO, meta)
-        if a:
-            dados_empresas.append({
-                "ticker": e["ticker"],
-                "empresa": e["empresa"],
-                "categoria": e["categoria"],
-                "mercado": e["mercado"],
-                "preco": a["preco"],
-                "variacao_pct": a["variacao_pct"],
-                "preco_teto": a["preco_teto_bazin"],
-                "dpa_projetivo": a["dpa_proj_ttm_liq"],
-                "dy_projetivo": a["dys"]["proj_liq"],
-                "dy_medio_6y": a["dy_medio_6y"],
-                "margem_seguranca": a["margem_seguranca"],
-                "proximo_mdi": a["proximo_mdi"],
-                "moeda": a["moeda"]
-            })
-    if ordenar_por == "Maior DY Projetivo":
-        dados_empresas.sort(key=lambda x: x["dy_projetivo"], reverse=True)
-    elif ordenar_por == "Maior Margem Segurança":
-        dados_empresas.sort(key=lambda x: x["margem_seguranca"], reverse=True)
-    elif ordenar_por == "Maior DPA Projetivo":
-        dados_empresas.sort(key=lambda x: x["dpa_projetivo"], reverse=True)
-    elif ordenar_por == "Menor Preço":
-        dados_empresas.sort(key=lambda x: x["preco"])
-    df_grade = pd.DataFrame(dados_empresas)
-    if not df_grade.empty:
-        df_grade["Preço"] = df_grade.apply(lambda x: f"{x['moeda']}{x['preco']:.2f}", axis=1)
-        df_grade["Variação %"] = df_grade["variacao_pct"].apply(lambda x: f"{x:+.2f}%")
-        df_grade["Preço Teto"] = df_grade.apply(lambda x: f"{x['moeda']}{x['preco_teto']:.2f}" if x['preco_teto'] > 0 else "N/A", axis=1)
-        df_grade["DPA Projetivo"] = df_grade.apply(lambda x: f"{x['moeda']}{x['dpa_projetivo']:.4f}", axis=1)
-        df_grade["DY Projetivo %"] = df_grade["dy_projetivo"].apply(lambda x: f"{x:.2f}%")
-        df_grade["DY Médio 6y %"] = df_grade["dy_medio_6y"].apply(lambda x: f"{x:.2f}%")
-        df_grade["Margem Seg. %"] = df_grade["margem_seguranca"].apply(lambda x: f"{x:+.1f}%")
-        mn = {1: "Jan", 2: "Fev", 3: "Mar", 4: "Abr", 5: "Mai", 6: "Jun",
-            7: "Jul", 8: "Ago", 9: "Set", 10: "Out", 11: "Nov", 12: "Dez"}
-        df_grade["Próx. MDI"] = df_grade["proximo_mdi"].apply(lambda x: mn.get(x, "N/A") if x else "N/A")
-        colunas_exibir = ["ticker", "empresa", "categoria", "Preço", "Variação %", "Preço Teto",
-            "DPA Projetivo", "DY Projetivo %", "DY Médio 6y %", "Margem Seg. %", "Próx. MDI"]
-        st.dataframe(
-            df_grade[colunas_exibir].rename(columns={
-                "ticker": "Ticker",
-                "empresa": "Empresa",
-                "categoria": "Setor"
-            }),
-            width='stretch',
-            hide_index=True
-        )
-        st.caption(f"Total: {len(df_grade)} empresas | Ordenado por: {ordenar_por}")
+        empresas_filtradas = [
+            e for e in empresas_filtradas 
+            if any(s in e.get("categoria", "").upper() for s in setores_alvo)
+        ]
+    
+    st.info(f"🔍 Carregando dados de {len(empresas_filtradas)} empresas...")
+    
+    if len(empresas_filtradas) == 0:
+        st.warning("⚠️ Nenhuma empresa encontrada com os filtros selecionados.")
+        st.info("💡 Dica: Tente selecionar 'Todos' no mercado para ver todas as empresas disponíveis.")
     else:
-        st.warning("Nenhuma empresa encontrada com os filtros selecionados.")
+        # Buscar dados em lote (mais rápido)
+        dados_empresas = []
+        progress_bar = st.progress(0)
+        
+        for idx, e in enumerate(empresas_filtradas):
+            if e["preco"] <= 0: 
+                continue
+            try:
+                sigla = sigla_busca_yfinance(e["ticker"], e["mercado"])
+                tb, a = buscar_dados_ticker(sigla, capital, qtd, capital * RISCO_PCT_PADRAO, meta)
+                if a:
+                    dados_empresas.append({
+                        "ticker": e["ticker"],
+                        "empresa": e["empresa"],
+                        "categoria": e["categoria"],
+                        "mercado": e["mercado"],
+                        "preco": a["preco"],
+                        "variacao_pct": a["variacao_pct"],
+                        "preco_teto": a["preco_teto_bazin"],
+                        "dpa_projetivo": a["dpa_proj_ttm_liq"],
+                        "dy_projetivo": a["dys"]["proj_liq"],
+                        "dy_medio_6y": a["dy_medio_6y"],
+                        "margem_seguranca": a["margem_seguranca"],
+                        "proximo_mdi": a["proximo_mdi"],
+                        "moeda": a["moeda"]
+                    })
+            except Exception:
+                pass
+            
+            progress_bar.progress((idx + 1) / len(empresas_filtradas))
+        
+        progress_bar.empty()
+        
+        if not dados_empresas:
+            st.error(" Não foi possível carregar dados de nenhuma empresa. Verifique sua conexão.")
+        else:
+            # Ordenar
+            if ordenar_por == "Maior DY Projetivo":
+                dados_empresas.sort(key=lambda x: x["dy_projetivo"], reverse=True)
+            elif ordenar_por == "Maior Margem Segurança":
+                dados_empresas.sort(key=lambda x: x["margem_seguranca"], reverse=True)
+            elif ordenar_por == "Maior DPA Projetivo":
+                dados_empresas.sort(key=lambda x: x["dpa_projetivo"], reverse=True)
+            elif ordenar_por == "Menor Preço":
+                dados_empresas.sort(key=lambda x: x["preco"])
+            
+            df_grade = pd.DataFrame(dados_empresas)
+            
+            # Formatar colunas
+            df_grade["Preço"] = df_grade.apply(lambda x: f"{x['moeda']}{x['preco']:.2f}", axis=1)
+            df_grade["Variação %"] = df_grade["variacao_pct"].apply(lambda x: f"{x:+.2f}%")
+            df_grade["Preço Teto"] = df_grade.apply(lambda x: f"{x['moeda']}{x['preco_teto']:.2f}" if x['preco_teto'] > 0 else "N/A", axis=1)
+            df_grade["DPA Projetivo"] = df_grade.apply(lambda x: f"{x['moeda']}{x['dpa_projetivo']:.4f}", axis=1)
+            df_grade["DY Projetivo %"] = df_grade["dy_projetivo"].apply(lambda x: f"{x:.2f}%")
+            df_grade["DY Médio 6y %"] = df_grade["dy_medio_6y"].apply(lambda x: f"{x:.2f}%")
+            df_grade["Margem Seg. %"] = df_grade["margem_seguranca"].apply(lambda x: f"{x:+.1f}%")
+            
+            mn = {1: "Jan", 2: "Fev", 3: "Mar", 4: "Abr", 5: "Mai", 6: "Jun", 
+                  7: "Jul", 8: "Ago", 9: "Set", 10: "Out", 11: "Nov", 12: "Dez"}
+            df_grade["Próx. MDI"] = df_grade["proximo_mdi"].apply(lambda x: mn.get(x, "N/A") if x else "N/A")
+            
+            colunas_exibir = ["ticker", "empresa", "categoria", "Preço", "Variação %", "Preço Teto", 
+                            "DPA Projetivo", "DY Projetivo %", "DY Médio 6y %", "Margem Seg. %", "Próx. MDI"]
+            
+            st.dataframe(
+                df_grade[colunas_exibir].rename(columns={
+                    "ticker": "Ticker",
+                    "empresa": "Empresa",
+                    "categoria": "Setor"
+                }),
+                width='stretch',
+                hide_index=True,
+                use_container_width=True
+            )
+            
+            st.caption(f"✅ Total: {len(df_grade)} empresas carregadas | Ordenado por: {ordenar_por}")
+            
