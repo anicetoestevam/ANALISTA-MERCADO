@@ -3,7 +3,7 @@ import pandas as pd
 import numpy as np
 import yfinance as yf
 import plotly.graph_objects as go
-import math, logging, warnings, io, re
+import math, logging, warnings, io, re, time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from itertools import combinations
 
