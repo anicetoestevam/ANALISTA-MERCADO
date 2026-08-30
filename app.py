@@ -2353,7 +2353,8 @@ with aba11:
                 st.markdown(f"**P(Alta):** {recs['previsao_ml']['probabilidade_alta']:.1%}")
                 st.markdown(f"**P(Baixa):** {recs['previsao_ml']['probabilidade_baixa']:.1%}")
                 if 'metricas' in recs['previsao_ml'] and 'top_features' in recs['previsao_ml']['metricas']:
-                    st.mreturn tabela, analise, infoarkdown("**Top 3 Features Mais Importantes:**")
+                    st.mreturn tabela, analise, info
+                    st.markdown("**Top 3 Features Mais Importantes:**")
                     for feat, imp in recs['previsao_ml']['metricas']['top_features'].items():
                         st.markdown(f"- `{feat}`: {imp:.3f}")
             st.warning("⚠️ **Aviso:** Estas recomendações são baseadas em análise quantitativa e não constituem recomendação de investimento.")
