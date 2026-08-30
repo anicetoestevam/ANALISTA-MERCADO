@@ -4,6 +4,8 @@ import yfinance as yf
 import joblib
 from pathlib import Path
 from datetime import datetime
+import os
+import time
 from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier, BaggingClassifier
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.linear_model import LogisticRegression
@@ -24,7 +26,7 @@ DIRETORIO_CACHE.mkdir(parents=True, exist_ok=True)
 
 EXPLICACOES_MODELO = {
     "algoritmos": {
-        "titulo": " Por que Múltiplos Algoritmos?",
+        "titulo": "🤖 Por que Múltiplos Algoritmos?",
         "texto": """
         **Gradient Boosting**: Excelente para relações não-lineares, resistente a outliers.
         **Random Forest**: Combina múltiplas árvores de decisão, reduz overfitting.
@@ -34,7 +36,7 @@ EXPLICACOES_MODELO = {
         """
     },
     "validacao": {
-        "titulo": " Validação Temporal (TimeSeriesSplit)",
+        "titulo": "📊 Validação Temporal (TimeSeriesSplit)",
         "texto": """
         Dados financeiros têm ordem temporal importante. Não podemos usar dados futuros para prever o passado!
         **TimeSeriesSplit**: Divide os dados em folds cronológicos, garantindo que o modelo só veja dados anteriores ao teste.
@@ -42,7 +44,7 @@ EXPLICACOES_MODELO = {
         """
     },
     "metricas": {
-        "titulo": " Métricas de Avaliação",
+        "titulo": "📈 Métricas de Avaliação",
         "texto": """
         **Acurácia**: % de previsões corretas (pode ser enganosa em dados desbalanceados).
         **Precision**: Das previsões positivas, quantas estavam corretas? (evita falsos positivos).
@@ -149,7 +151,7 @@ class ClassificadorDeMercado:
         except Exception:
             return pd.DataFrame()
     
-    def treinar(self, forcar_retreino: bool = False) -> tuple:
+    def treinar(self, forcar_retreino: bool = False) -> tuple[bool, dict]:
         """Treina múltiplos algoritmos e retorna métricas completas"""
         if self.caminho_modelo.exists() and not forcar_retreino:
             return self.carregar()
@@ -252,7 +254,7 @@ class ClassificadorDeMercado:
         
         return True, self.metricas_treino.copy()
     
-    def carregar(self) -> tuple:
+    def carregar(self) -> tuple[bool, dict]:
         """Carrega modelos salvos"""
         if self.caminho_modelo.exists() and self.caminho_metricas.exists():
             self.modelos = joblib.load(self.caminho_modelo)
@@ -295,7 +297,7 @@ class ClassificadorDeMercado:
         elif probabilidade_alta < 0.40:
             sinal = "VENDA 🔴"
         else:
-            sinal = "NEUTRO "
+            sinal = "NEUTRO ⚪"
         
         return {
             "sinal": sinal,
@@ -332,6 +334,19 @@ class ClassificadorDeMercado:
             "retorno_20d": retorno_20d
         }
     
+    def retrain_if_needed(self, max_age_hours: int = 24) -> bool:
+        """Retreina o modelo se ele for mais antigo que max_age_hours."""
+        if not self.caminho_metricas.exists():
+            return self.treinar(forcar_retreino=True)[0]
+        
+        last_modified = os.path.getmtime(self.caminho_metricas)
+        current_time = time.time()
+        age_hours = (current_time - last_modified) / 3600.0
+        
+        if age_hours > max_age_hours:
+            return self.treinar(forcar_retreino=True)[0]
+        return False
+
     def gerar_grafico_feature_importance(self) -> str:
         """Gera gráfico de importância das features"""
         if 'top_features' not in self.metricas_treino:
@@ -514,7 +529,7 @@ class RecomendadorIntegrado:
         elif sinal == "COMPRA" and confianca > 0.7:
             veredito = "🟢 COMPRA (ML confirma tendência)"
         elif sinal == "VENDA" and confianca > 0.7:
-            veredito = " VENDA (ML indica queda)"
+            veredito = "🔴 VENDA (ML indica queda)"
         else:
             veredito = "⚪ AGUARDAR (sem confluência clara)"
         
