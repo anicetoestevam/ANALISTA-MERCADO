@@ -1639,6 +1639,7 @@ with aba4:
         mk = local['mercado'] if local else ("BR" if any(c.isdigit() for c in ticker_input) else "US")
         sigla = sigla_busca_yfinance(ticker_input, mk)
         cache_key = f"raiox_{sigla}"
+        
         if cache_key not in st.session_state:
             with st.spinner(f"Processando {sigla}..."):
                 tb, a, info = buscar_dados_ticker(sigla, capital, qtd, capital * RISCO_PCT_PADRAO, meta)
@@ -1646,16 +1647,82 @@ with aba4:
         else:
             tb, a, info = st.session_state[cache_key]
         
+        # 🆕 FALLBACK: Se yfinance falhou (429), usa dados estáticos da base
+        if a is None and ticker_input in EMPRESAS_DICT:
+            estatico = EMPRESAS_DICT[ticker_input]
+            st.warning(f"⚠️ Yahoo Finance indisponível (bloqueio 429 no cloud). Exibindo dados estáticos da base para {ticker_input}.")
+            
+            tb = {
+                "Ticker": ticker_input,
+                "Mercado": "🇧🇷" if estatico["mercado"] == "BR" else "🇺🇸",
+                "Preço": f"{'R$' if estatico['mercado'] == 'BR' else '$'}{estatico['preco']:.2f}",
+                "Preço Teto": f"{'R$' if estatico['mercado'] == 'BR' else '$'}{estatico['preco_teto']:.2f}",
+                "DY Projetivo": f"{estatico['dy_projetivo']:.2f}%",
+                "DPA Projetivo": f"{estatico['dpa_projetivo']:.4f}",
+                "MDI": estatico.get("mdi", "N/A"),
+                "Veredito": "⚠️ DADOS ESTÁTICOS (Yahoo indisponível)",
+            }
+            a = {
+                "ticker": ticker_input,
+                "is_future": False,
+                "moeda": "R$" if estatico["mercado"] == "BR" else "$",
+                "mercado": estatico["mercado"],
+                "preco": estatico["preco"],
+                "preco_teto_bazin": estatico["preco_teto"],
+                "dpa_proj_ttm_liq": estatico["dpa_projetivo"],
+                "dy_projetivo": estatico["dy_projetivo"],
+                "ver_dt": "DADOS ESTÁTICOS",
+                "ver_fund": "N/A (Yahoo indisponível)",
+                "roe": 0, "payout": 0, "beta": 0,
+                "vol_1y": 0, "vol_30d": 0, "vol_90d": 0,
+                "class_vol": "N/D",
+                "min_52w": 0, "max_52w": 0, "dist_minima_pct": 0,
+                "p_sup": estatico["preco"] * 0.97,
+                "p_stop": estatico["preco"] * 0.95,
+                "p_alvo": estatico["preco_teto"],
+                "sma200": None, "status_sma200": "N/D", "sma200_1h": None,
+                "eps": 0, "bvps": 0, "peg": 0, "ev_ebitda": 0, "fcf_per_share": 0,
+                "caixa": 0, "divida_bruta": 0, "divida_liquida": 0, "ebitda": 0, "divida_ebitda": 0,
+                "meses_mdi": estatico.get("mdi", "N/A"), "proximo_mdi": None,
+                "dpa_medio_3y": 0, "dpa_medio_4y": 0, "dpa_medio_6y": estatico["dpa_projetivo"],
+                "tetos": {
+                    "medio_3y": 0, "medio_4y": estatico["preco_teto"],
+                    "medio_6y": estatico["preco_teto"],
+                    "proj_ttm": 0, "proj_liq": estatico["preco_teto"], "proj_fwd": 0
+                },
+                "dys": {
+                    "atual": estatico["dy_projetivo"], "medio_3y": 0, "medio_4y": 0,
+                    "medio_6y": estatico["dy_projetivo"], "proj_ttm": 0,
+                    "proj_liq": estatico["dy_projetivo"], "proj_fwd": 0
+                },
+                "divs_por_ano": pd.Series(dtype=float),
+                "v_graham": 0, "m_seg_graham": 0, "dy_medio_6y": estatico["dy_projetivo"],
+                "cagr_5y": 0, "chowder_score": 0, "fair_value_gordon": 0,
+                "niveis_compra": {
+                    "n1": estatico["preco"] * 0.97,
+                    "n2": estatico["preco"] * 0.95,
+                    "n3": estatico["preco_teto"]
+                },
+                "alocacao_nivel": {"n1_pct": 30, "n2_pct": 40, "n3_pct": 30},
+                "simulacao_renda": {},
+                "capital_conta": capital,
+                "fcf_yield": 0, "payout_4y": 0, "payout_6y": 0,
+                "hist_1y": pd.DataFrame(), "hist_1h_dt": pd.DataFrame(),
+            }
+            info = {}
+            st.session_state[cache_key] = (tb, a, info)
+        
         if a:
             st.subheader(f"{a['ticker']} — {a['moeda']}{a['preco']:.2f} | {a['ver_dt']}")
             st.dataframe(pd.DataFrame([tb]), use_container_width=True, hide_index=True)
             vered = "AGUARDAR / HOLD"
+            
             if not a['is_future']:
                 c1, c2 = st.columns(2)
                 with c1:
-                    with st.expander("RADAR DE VOLATILIDADE", expanded=True): 
+                    with st.expander("RADAR DE VOLATILIDADE", expanded=True):
                         st.markdown(md_radar(a))
-                    with st.expander("ESTRATÉGIA DE COMPRA ESCALONADA", expanded=True): 
+                    with st.expander("ESTRATÉGIA DE COMPRA ESCALONADA", expanded=True):
                         st.markdown(md_estrategia(a))
                     with st.expander("ASSIMETRIA BEAR & BULL", expanded=True):
                         bear_bull_result = md_bear_bull(a)
@@ -1665,12 +1732,12 @@ with aba4:
                 with c2:
                     sm = md_simulador(a, meta)
                     if sm:
-                        with st.expander("SIMULADOR DE RENDA PASSIVA", expanded=True): 
+                        with st.expander("SIMULADOR DE RENDA PASSIVA", expanded=True):
                             st.markdown(sm)
-                    with st.expander("PARECER CNPI/CFA + RECOMENDAÇÃO", expanded=True): 
+                    with st.expander("PARECER CNPI/CFA + RECOMENDAÇÃO", expanded=True):
                         st.markdown(md_parecer_recomendacao(a, vered))
                     cc = covered_call_sugerida(sigla, a['preco'])
-                    if not cc: 
+                    if not cc:
                         cc = covered_call_simulada(sigla, a['preco'], a['vol_1y'] if a['vol_1y'] > 0 else 25.0)
                     if cc:
                         with st.expander("COVERED CALL SUGERIDA (Renda Extra)", expanded=True):
@@ -1680,24 +1747,32 @@ with aba4:
                                 f"- Prêmio: **{a['moeda']}{cc['premio']:.2f}** ({cc['rend_pct']:.2f}%)\n"
                                 f"- Renda anualizada do prêmio: **{cc['rend_ano']:.2f}%**\n"
                                 f"- **DY AJUSTADO** (DY líq + prêmio): **{a['dys']['proj_liq'] + cc['rend_ano']:.2f}%**")
+            
             st.markdown("---")
-            f1 = graf_preco_tetos(a)
-            if f1: st.plotly_chart(f1, use_container_width=True)
-            f2 = graf_dpa_anual(a)
-            if f2: st.plotly_chart(f2, use_container_width=True)
-            g1, g2 = st.columns(2)
-            with g1:
-                f3 = graf_macro(a)
-                if f3: st.plotly_chart(f3, use_container_width=True)
-                f4 = graf_volatilidade(a)
-                if f4: st.plotly_chart(f4, use_container_width=True)
-            with g2:
-                f5 = graf_qualidade(a)
-                if f5: st.plotly_chart(f5, use_container_width=True)
-                f6 = graf_fundamentos(a)
-                if f6: st.plotly_chart(f6, use_container_width=True)
-            f8 = graf_simulacao(a, meta)
-            if f8: st.plotly_chart(f8, use_container_width=True)
+            
+            # Gráficos (só renderizam se houver dados históricos)
+            if not a['hist_1y'].empty:
+                f1 = graf_preco_tetos(a)
+                if f1: st.plotly_chart(f1, use_container_width=True)
+                f2 = graf_dpa_anual(a)
+                if f2: st.plotly_chart(f2, use_container_width=True)
+                g1, g2 = st.columns(2)
+                with g1:
+                    f3 = graf_macro(a)
+                    if f3: st.plotly_chart(f3, use_container_width=True)
+                    f4 = graf_volatilidade(a)
+                    if f4: st.plotly_chart(f4, use_container_width=True)
+                with g2:
+                    f5 = graf_qualidade(a)
+                    if f5: st.plotly_chart(f5, use_container_width=True)
+                    f6 = graf_fundamentos(a)
+                    if f6: st.plotly_chart(f6, use_container_width=True)
+                f8 = graf_simulacao(a, meta)
+                if f8: st.plotly_chart(f8, use_container_width=True)
+            else:
+                st.info("📊 Gráficos indisponíveis — sem dados históricos do Yahoo Finance.")
+            
+            # Relatório Excel
             out = io.BytesIO()
             try:
                 with pd.ExcelWriter(out, engine='openpyxl') as w:
@@ -1721,9 +1796,9 @@ with aba4:
                 )
             except Exception as e:
                 st.error(f"Erro ao gerar relatório Excel: {e}")
-        else: 
+        else:
             st.error(f"❌ Não foi possível carregar {sigla}. Verifique se o ticker está correto.")
-    else: 
+    else:
         st.info("👈 Digite um ticker na barra lateral e clique em 'Analisar Ativo'.")
         
 with aba5:
