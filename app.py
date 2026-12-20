@@ -490,14 +490,14 @@ def render_aba_daytrade(ticker, capital, risco_pct):
     if sma200 is not None:
         fig1.add_trace(go.Scatter(x=h1.index, y=sma200, name="MM200 1h", line=dict(color="purple", width=1.5, dash="dash")))
     fig1.update_layout(xaxis_rangeslider_visible=False)
-    st.plotly_chart(_finalizar_figura(fig1, f"{ticker} — Day Trade (1h)", 500), use_container_width=True)
+    st.plotly_chart(_finalizar_figura(fig1, f"{ticker} — Day Trade (1h)", 500), width="stretch")
     fig2 = go.Figure()
     fig2.add_trace(go.Scatter(x=h1.index, y=rsi, name="RSI (14)", line=dict(color="royalblue", width=2)))
     fig2.add_hline(y=70, line_dash="dash", line_color="red", annotation_text="Sobrecompra (70)")
     fig2.add_hline(y=30, line_dash="dash", line_color="green", annotation_text="Sobrevenda (30)")
     fig2.add_hline(y=50, line_dash="dot", line_color="gray")
     fig2.update_yaxes(range=[0, 100])
-    st.plotly_chart(_finalizar_figura(fig2, f"RSI — {rsi_atual:.1f}", 300), use_container_width=True)
+    st.plotly_chart(_finalizar_figura(fig2, f"RSI — {rsi_atual:.1f}", 300), width="stretch")
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("RSI (14)", f"{rsi_atual:.1f}",
         "🔴 SOBRECOMPRA" if rsi_atual > 70 else (" SOBREVENDA" if rsi_atual < 30 else "⚪ NEUTRO"))
@@ -1558,7 +1558,7 @@ with aba1:
                 'freq_label': 'Freq'
             }
             df_final = df_top20.rename(columns={k: v for k, v in rename_dict.items() if k in df_top20.columns})
-            st.dataframe(df_final, use_container_width=True, hide_index=True)
+            st.dataframe(df_final, width="stretch", hide_index=True)
             st.caption("💡 **Payout Atual** = TTM | **Payout Méd 6y** = média 6 anos. < 60% saudável | 60–90% alerta ️ | > 100% .")
         except Exception as ex:
             st.error(f"Erro ao processar dados: {ex}")
@@ -1583,7 +1583,7 @@ with aba1:
                               'Dist Mín %', 'Draw ATH %', 'RSI', 'Yield %', 'Payout Atual %',
                               'Payout Méd 6y %', 'Teto', 'Abaixo Teto', 'Score']
             colunas_garimpo = [c for c in colunas_garimpo if c in df_garimpo.columns]
-            st.dataframe(df_garimpo[colunas_garimpo], use_container_width=True, hide_index=True)
+            st.dataframe(df_garimpo[colunas_garimpo], width="stretch", hide_index=True)
             st.caption("💡 **Payout Atual** = TTM | **Payout Méd 6y** = média de 6 anos.")
             st.markdown("### Comentário do Analista — Garimpo de Mínimas")
             for mk_, moi_ in (("BR", "R$"), ("US", "$")):
@@ -1604,7 +1604,7 @@ with aba2:
     tops = [f"{cal[m][0]['ticker']} ({cal[m][0]['dy_projetivo']:.1f}%)" if cal[m] else "" for m in MESES_ANO]
     fig = go.Figure(go.Bar(x=MESES_ANO, y=counts, marker_color='teal', text=[str(c) for c in counts], textposition='outside'))
     fig.update_layout(height=380, template='plotly_white')
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
     mensais = {e['ticker'] for m in cal for e in cal[m] if e.get('frequencia') == 'M'}
     freqs = {e['ticker'] for m in cal for e in cal[m] if e.get('frequencia') in ('B', 'T', 'T1', 'T2', 'T3')}
     mods = {e['ticker'] for m in cal for e in cal[m] if e.get('frequencia') not in ('M', 'B', 'T', 'T1', 'T2', 'T3')}
@@ -1616,7 +1616,7 @@ with aba2:
         with st.expander(f"{mes} — {len(cal[mes])} pagamento(s)" + (f" | TOP: {tops[MESES_ANO.index(mes)]}" if tops[MESES_ANO.index(mes)] else "")):
             if cal[mes]:
                 st.dataframe(pd.DataFrame(cal[mes])[['ticker', 'empresa', 'preco', 'dy_projetivo', 'freq_label', 'categoria']]
-                    .rename(columns={'ticker': 'Ticker', 'empresa': 'Empresa', 'preco': 'Preço', 'dy_projetivo': 'DY Proj %', 'freq_label': 'Freq', 'categoria': 'Categoria'}), use_container_width=True, hide_index=True)
+                    .rename(columns={'ticker': 'Ticker', 'empresa': 'Empresa', 'preco': 'Preço', 'dy_projetivo': 'DY Proj %', 'freq_label': 'Freq', 'categoria': 'Categoria'}), width="stretch", hide_index=True)
     botao_relatorio("rel_mdi", "relatorio_calendario_mdi", "Calendário MDI — Relatório",
         [f"{mes}: {len(cal[mes])} pagamentos | TOP {tops[MESES_ANO.index(mes)] or '-'}" for mes in MESES_ANO])
 
@@ -1630,7 +1630,7 @@ with aba3:
         lin_r.append(f"{mes}: " + ", ".join(f"{e['ticker']} ({e['dy_projetivo']:.1f}%)" for e in lista))
         with st.expander(f"{mes} — Top {len(lista)} | DY médio: {medias[-1]:.2f}%"):
             st.dataframe(pd.DataFrame(lista)[['ticker', 'empresa', 'dy_projetivo', 'dpa_projetivo', 'freq_label']]
-                .rename(columns={'ticker': 'Ticker', 'empresa': 'Empresa', 'dy_projetivo': 'DY %', 'dpa_projetivo': 'DPA proj', 'freq_label': 'Freq'}), use_container_width=True, hide_index=True)
+                .rename(columns={'ticker': 'Ticker', 'empresa': 'Empresa', 'dy_projetivo': 'DY %', 'dpa_projetivo': 'DPA proj', 'freq_label': 'Freq'}), width="stretch", hide_index=True)
     if medias: st.success(f" DY MÉDIO DA CARTEIRA: {sum(medias) / len(medias):.2f}%")
     botao_relatorio("rel_renda", "relatorio_renda_todo_mes", "Renda Todo Mês — Relatório", lin_r)
 
@@ -1715,7 +1715,7 @@ with aba4:
         
         if a:
             st.subheader(f"{a['ticker']} — {a['moeda']}{a['preco']:.2f} | {a['ver_dt']}")
-            st.dataframe(pd.DataFrame([tb]), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame([tb]), width="stretch", hide_index=True)
             vered = "AGUARDAR / HOLD"
             
             if not a['is_future']:
@@ -1754,22 +1754,22 @@ with aba4:
             # Gráficos (só renderizam se houver dados históricos)
             if not a['hist_1y'].empty:
                 f1 = graf_preco_tetos(a)
-                if f1: st.plotly_chart(f1, use_container_width=True)
+                if f1: st.plotly_chart(f1, width="stretch")
                 f2 = graf_dpa_anual(a)
-                if f2: st.plotly_chart(f2, use_container_width=True)
+                if f2: st.plotly_chart(f2, width="stretch")
                 g1, g2 = st.columns(2)
                 with g1:
                     f3 = graf_macro(a)
-                    if f3: st.plotly_chart(f3, use_container_width=True)
+                    if f3: st.plotly_chart(f3, width="stretch")
                     f4 = graf_volatilidade(a)
-                    if f4: st.plotly_chart(f4, use_container_width=True)
+                    if f4: st.plotly_chart(f4, width="stretch")
                 with g2:
                     f5 = graf_qualidade(a)
-                    if f5: st.plotly_chart(f5, use_container_width=True)
+                    if f5: st.plotly_chart(f5, width="stretch")
                     f6 = graf_fundamentos(a)
-                    if f6: st.plotly_chart(f6, use_container_width=True)
+                    if f6: st.plotly_chart(f6, width="stretch")
                 f8 = graf_simulacao(a, meta)
-                if f8: st.plotly_chart(f8, use_container_width=True)
+                if f8: st.plotly_chart(f8, width="stretch")
             else:
                 st.info("📊 Gráficos indisponíveis — sem dados históricos do Yahoo Finance.")
             
@@ -1840,9 +1840,9 @@ with aba5:
             cols_op = ["strike", "bid", "ask", "lastPrice", "volume", "openInterest", "impliedVolatility", "inTheMoney"]
             cA, cB = st.columns(2)
             cA.markdown("CALLS (±10% do preço)")
-            cA.dataframe(cf[cols_op] if not cf.empty else cf, use_container_width=True, hide_index=True)
+            cA.dataframe(cf[cols_op] if not cf.empty else cf, width="stretch", hide_index=True)
             cB.markdown("PUTS (±10% do preço)")
-            cB.dataframe(pf[cols_op] if not pf.empty else pf, use_container_width=True, hide_index=True)
+            cB.dataframe(pf[cols_op] if not pf.empty else pf, width="stretch", hide_index=True)
             st.markdown("---")
             st.subheader("Calculadora Black-Scholes")
             gA, gB, gC = st.columns(3)
@@ -1868,7 +1868,7 @@ with aba5:
             if legs:
                 figp, strp, valsp = graf_payoff(legs, spot, nome_est)
                 st.markdown(f"{nome_est} — {desc}")
-                st.plotly_chart(figp, use_container_width=True)
+                st.plotly_chart(figp, width="stretch")
                 bes = _breakevens(strp, valsp)
                 bp_txt = ", ".join(f"{b:.2f}" for b in bes) if bes else "N/A"
                 st.markdown(f"- Lucro máx (no range): {valsp.max():.2f}\n- Prejuízo máx (no range): {valsp.min():.2f}\n- Breakevens: {bp_txt}")
@@ -1879,7 +1879,7 @@ with aba5:
                 if tipo != "stock" and prem > 0:
                     prem_txt.append(f"- {'Call' if tipo == 'call' else 'Put'} strike {K:.2f} → prêmio {prem:.2f} ({'você recebe' if lado < 0 else 'você paga'})")
             if prem_txt: st.markdown("\n".join(prem_txt))
-            st.plotly_chart(graf_mapa_estrategia(legs, spot, nome_est), use_container_width=True)
+            st.plotly_chart(graf_mapa_estrategia(legs, spot, nome_est), width="stretch")
             botao_relatorio("rel_opc", "relatorio_opcoes", f"Opções {tick_op} — Relatório",
                 [f"Fonte: {'Yahoo' if not modo_sim else 'Simulada'} | Vencimento: {venc} | Spot {spot:.2f}",
                 f"Estratégia: {nome_est} | Lucro máx {valsp.max():.2f} | Prejuízo máx {valsp.min():.2f} | BE {bp_txt}"] + prem_txt)
@@ -1983,7 +1983,7 @@ with aba6:
                         'DY liq %': round(renda / v * 100, 2) if v > 0 else 0.0
                     })
                     lin_c.append(f"{r['tk']}: {int(r['q'])} ações | valor {moeda_item}{v:,.2f} | renda/ano {moeda_item}{renda:,.2f}")
-                st.dataframe(pd.DataFrame(tbl), use_container_width=True, hide_index=True)
+                st.dataframe(pd.DataFrame(tbl), width="stretch", hide_index=True)
                 moeda_principal = "$" if any(r['d']['moeda'] == "$" for r in rows) else "R$"
                 m1, m2, m3, m4 = st.columns(4)
                 m1.metric("Valor atual", f"{moeda_principal}{tot_val:,.0f}")
@@ -1996,7 +1996,7 @@ with aba6:
                     textposition='outside'))
                 figc.update_layout(height=340, template='plotly_white',
                     title=dict(text=f"<b>Seu calendário de dividendos ({moeda_principal}/mês)</b>", x=0.5))
-                st.plotly_chart(figc, use_container_width=True)
+                st.plotly_chart(figc, width="stretch")
                 lin_c.append(f"TOTAL: valor {moeda_principal}{tot_val:,.2f} | renda/ano {moeda_principal}{tot_renda:,.2f} | renda/mês {moeda_principal}{tot_renda / 12:,.2f} | meta {(tot_renda / 12) / meta * 100:.0f}%")
                 botao_relatorio("rel_cart", "relatorio_minha_carteira", "Minha Carteira — Relatório", lin_c, pd.DataFrame(tbl))
             else:
@@ -2080,7 +2080,7 @@ with aba7:
                 })
             
             dfc = pd.DataFrame(dados_comp)
-            st.dataframe(dfc, use_container_width=True, hide_index=True)
+            st.dataframe(dfc, width="stretch", hide_index=True)
             
             st.markdown("### 📈 Comparação Visual")
             
@@ -2111,7 +2111,7 @@ with aba7:
                 yaxis_title="%",
                 legend=dict(orientation='h', yanchor='top', y=-0.15, x=0)
             )
-            st.plotly_chart(figx, use_container_width=True)
+            st.plotly_chart(figx, width="stretch")
             
             st.markdown("### 🏆 Destaques")
             
@@ -2255,7 +2255,7 @@ with aba9:
                 .format({"roe": "{:.1f}%", "payout_atual": "{:.1f}%", "payout_4y": "{:.1f}%", "margem_teto_proj": "{:+.1f}%", "dy_proj": "{:.2f}%", "score": "{:.0f}"})
                 .map(bg_payout, subset=["payout_atual", "payout_4y"])
                 .map(bg_roe, subset=["roe"]))
-            st.dataframe(sty, use_container_width=True, hide_index=True)
+            st.dataframe(sty, width="stretch", hide_index=True)
             st.caption("🟩 margem + = preço ABAIXO do teto | 🟥 margem − = acima do teto")
             top = dfp.head(20)
             g1, g2 = st.columns(2)
@@ -2264,17 +2264,17 @@ with aba9:
                 fig.add_trace(go.Bar(name="Preço atual", x=top["ticker"], y=top["preco"], marker_color="royalblue"))
                 fig.add_trace(go.Bar(name="Teto Bazin (proj)", x=top["ticker"], y=top["teto_proj"], marker_color="seagreen"))
                 fig.update_layout(barmode="group", template="plotly_white", height=420, title=dict(text="<b>Preço atual vs Teto Bazin (Top 20)</b>", x=0.5))
-                st.plotly_chart(fig, use_container_width=True)
+                st.plotly_chart(fig, width="stretch")
             with g2:
                 cores = ["seagreen" if v >= 0 else "crimson" for v in top["margem_teto_proj"]]
                 fig = go.Figure(go.Bar(x=top["ticker"], y=top["margem_teto_proj"], marker_color=cores, text=[f"{v:+.0f}%" for v in top["margem_teto_proj"]], textposition="outside"))
                 fig.add_hline(y=0, line_color="black")
                 fig.update_layout(template="plotly_white", height=420, title=dict(text="<b>Margem até o Teto Bazin (%)</b>", x=0.5))
-                st.plotly_chart(fig, use_container_width=True)
+                st.plotly_chart(fig, width="stretch")
             z = [[r_["mins_anuais"].get(a) for a in anos] for _, r_ in top.iterrows()]
             fig = go.Figure(go.Heatmap(x=anos, y=top["ticker"], z=z, texttemplate="%{z:.2f}", textfont={"size": 10}, colorscale="RdYlGn_r"))
             fig.update_layout(template="plotly_white", height=420, title=dict(text="<b>Mínimas anuais (últimos 4-6 anos)</b>", x=0.5))
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
             botao_relatorio("rel_payout", "relatorio_payout_dpa", "Payout & DPA & Teto Bazin — Relatório",
                 [f"{r_['ticker']}: ROE {r_['roe']:.1f}% | payout {r_['payout_atual']:.1f}% | margem teto {r_['margem_teto_proj']:+.1f}%" for _, r_ in dfp.iterrows()], dfp)
             
@@ -2311,7 +2311,7 @@ with aba10:
                             'F1-Score': f"{metricas['f1_score']:.1%}",
                             'ROC-AUC': f"{metricas['roc_auc']:.3f}"
                         })
-                    st.dataframe(pd.DataFrame(df_metricas), use_container_width=True, hide_index=True)
+                    st.dataframe(pd.DataFrame(df_metricas), width="stretch", hide_index=True)
                     st.caption("🏆 **Melhor modelo**: aquele com maior F1-Score e ROC-AUC")
                 if 'top_features' in resultado:
                     st.markdown("### 🔍 Top 5 Features Mais Importantes")
@@ -2320,11 +2320,11 @@ with aba10:
                 img_fi = ml.gerar_grafico_feature_importance()
                 if img_fi:
                     st.markdown("### 📊 Gráfico de Importância das Features")
-                    st.image(img_fi, use_container_width=True)
+                    st.image(img_fi, width="stretch")
                 img_cm = ml.gerar_grafico_confusion_matrix()
                 if img_cm:
                     st.markdown("### 🎯 Matriz de Confusão")
-                    st.image(img_cm, use_container_width=True)
+                    st.image(img_cm, width="stretch")
                     st.caption("Diagonal principal = previsões corretas | Fora da diagonal = erros")
             else:
                 st.error(f"❌ {resultado.get('erro', 'Erro desconhecido')}")
@@ -2542,7 +2542,7 @@ with st.expander(" GRADE DE COTAÇÃO (Clique para expandir)", expanded=False):
                     "categoria": "Setor",
                     "paga_div": "Paga Div."
                 }),
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
             
