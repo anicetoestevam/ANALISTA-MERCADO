@@ -12,16 +12,15 @@ logging.getLogger('yfinance').setLevel(logging.CRITICAL)
 logging.getLogger('peewee').setLevel(logging.CRITICAL)
 warnings.filterwarnings('ignore')
 
+_erro_data_sources = None
 try:
     from data_sources import buscar_dados_inteligente, buscar_info_ativo
-except ImportError:
-    st.error("⚠️ Arquivo 'data_sources.py' não encontrado. Crie-o na mesma pasta.")
-    st.stop()
+except Exception as e:
+    _erro_data_sources = e
 
-st.set_page_config(page_title="Analisador Fundamentalista", layout="wide", page_icon="📊")
-logging.getLogger('yfinance').setLevel(logging.CRITICAL)
-logging.getLogger('peewee').setLevel(logging.CRITICAL)
-warnings.filterwarnings('ignore')
+if _erro_data_sources is not None:
+    st.error(f"⚠️ Falha ao importar 'data_sources.py': {_erro_data_sources}")
+    st.stop()
 
 DY_BAZIN_BR = 0.06; DY_BAZIN_US = 0.05
 DY_MIN_BR = 0.06; DY_MIN_US = 0.04; GRAHAM_FACTOR = 22.5; JANELA_DPA_MEDIO_PAINEL = 4
