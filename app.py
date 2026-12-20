@@ -2463,7 +2463,6 @@ with st.expander(" GRADE DE COTAÇÃO (Clique para expandir)", expanded=False):
                 }),
                 use_container_width=True,
                 hide_index=True,
-                use_container_width=True
             )
             
             st.caption(f"✅ Total: {len(df_grade)} empresas carregadas | Ordenado por: {ordenar_por}")
