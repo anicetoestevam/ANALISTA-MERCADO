@@ -7,6 +7,11 @@ import math, logging, warnings, io, re, time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from itertools import combinations
 
+st.set_page_config(page_title="Analisador Fundamentalista", layout="wide", page_icon="📊")
+logging.getLogger('yfinance').setLevel(logging.CRITICAL)
+logging.getLogger('peewee').setLevel(logging.CRITICAL)
+warnings.filterwarnings('ignore')
+
 try:
     from data_sources import buscar_dados_inteligente, buscar_info_ativo
 except ImportError:
