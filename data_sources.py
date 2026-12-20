@@ -78,7 +78,7 @@ def _secrets_seguro() -> Dict[str, Any]:
 
 def _normalizar_hist(hist: Optional[pd.DataFrame]) -> Optional[pd.DataFrame]:
     """
-    Normaliza o DataFrame de preços (yfinance, Polygon ou ThetaData):
+    Normaliza o DataFrame de preços (yfinance, Polygon, ThetaData ou Stooq):
     - Remove MultiIndex de colunas
     - Padroniza nomes essenciais (Open, High, Low, Close, Volume)
     - Remove linhas sem Close
@@ -292,6 +292,34 @@ def buscar_dados_thetadata(
 
 
 @st.cache_data(ttl=CACHE_TTL, show_spinner=False)
+def buscar_dados_stooq(ticker: str, periodo: str = "1y") -> Optional[pd.DataFrame]:
+    """Fallback sem chave: Stooq (suporta .SA e tickers dos EUA, apenas diário)."""
+    tk = (ticker or "").upper().strip()
+    if not tk:
+        return None
+
+    try:
+        dias = _converter_periodo_para_dias(periodo)
+        fim = datetime.now()
+        inicio = fim - timedelta(days=dias)
+        symbol = tk.lower()  # stooq usa minúsculas: taee11.sa, aapl
+        url = (
+            f"https://stooq.com/q/d/l/?s={symbol}"
+            f"&d1={inicio.strftime('%Y%m%d')}&d2={fim.strftime('%Y%m%d')}&i=d"
+        )
+        df = pd.read_csv(url, parse_dates=["Date"])
+        if df.empty or "Close" not in df.columns:
+            logger.info(f"Stooq: sem dados para {tk}")
+            return None
+        df = df.set_index("Date").rename(columns=str.title)
+        cols = [c for c in ["Open", "High", "Low", "Close", "Volume"] if c in df.columns]
+        return _normalizar_hist(df[cols])
+    except Exception as e:
+        logger.error(f"Stooq: erro para {tk}. Erro: {e}")
+        return None
+
+
+@st.cache_data(ttl=CACHE_TTL, show_spinner=False)
 def buscar_info_ativo(ticker: str) -> Dict[str, Any]:
     """
     Busca informações fundamentais do ativo com cache.
@@ -342,7 +370,7 @@ def buscar_dados_inteligente(
 ) -> Optional[pd.DataFrame]:
     """
     Busca dados usando a melhor fonte disponível com fallback.
-    - Para intervalo == '1d': Polygon (não-.SA) > ThetaData > yfinance
+    - Para intervalo == '1d': Polygon (não-.SA) > ThetaData > yfinance > Stooq
     - Para intraday (ex.: '1h'): vai direto para yfinance
     """
     tk = (ticker or "").upper().strip()
@@ -380,4 +408,9 @@ def buscar_dados_inteligente(
                 logger.warning(f"ThetaData falhou para {tk}, tentando yfinance. Erro: {e}")
 
     # 3. Fallback para yfinance
-    return buscar_dados_yfinance(tk, periodo=periodo, intervalo=intervalo)
+    df = buscar_dados_yfinance(tk, periodo=periodo, intervalo=intervalo)
+    if df is not None and not df.empty:
+        return df
+
+    # 4. Último recurso: Stooq (somente diário)
+    return buscar_dados_stooq(tk, periodo=periodo)
