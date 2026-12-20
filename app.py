@@ -2174,7 +2174,7 @@ with aba9:
                 .format({"roe": "{:.1f}%", "payout_atual": "{:.1f}%", "payout_4y": "{:.1f}%", "margem_teto_proj": "{:+.1f}%", "dy_proj": "{:.2f}%", "score": "{:.0f}"})
                 .map(bg_payout, subset=["payout_atual", "payout_4y"])
                 .map(bg_roe, subset=["roe"]))
-            st.dataframe(sty, width="stretch", hide_index=True)
+            st.dataframe(sty, use_container_width=True, hide_index=True)
             st.caption("🟩 margem + = preço ABAIXO do teto | 🟥 margem − = acima do teto")
             top = dfp.head(20)
             g1, g2 = st.columns(2)
