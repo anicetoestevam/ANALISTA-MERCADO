@@ -8,7 +8,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from itertools import combinations
 
 st.set_page_config(page_title="Analisador Fundamentalista", layout="wide", page_icon="📊")
-logging.getLogger('yfinance').setLevel(logging.CRITICAL)
+#logging.getLogger('yfinance').setLevel(logging.CRITICAL)
+logging.basicConfig(level=logging.INFO)  
 logging.getLogger('peewee').setLevel(logging.CRITICAL)
 warnings.filterwarnings('ignore')
 
