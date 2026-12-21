@@ -154,29 +154,29 @@ ANALISTA-MERCADO/
 
 
 ---
-## Instalação e Deploy
+## Instalação do app e Deploy
 
 1- Local
 
- # Clone o repositório
+ Clone o repositório
   git clone https://github.com/anicetoestevam/ANALISTA-MERCADO.git
   cd ANALISTA-MERCADO
 
-# Crie ambiente virtual
+Crie ambiente virtual
  python -m venv venv
  source venv/bin/activate  # Linux/Mac
  venv\Scripts\activate     # Windows
 
-# Instale dependências
+Instale dependências
  pip install -r requirements.txt
 
-# Execute
+Execute
  streamlit run app.py
 
 
 2- Streamlit Cloud (gratuito)
 
-> O app detecta automaticamente bloqueios de IP do Yahoo no cloud e ativa o fallback Stooq.
+> O app detecta automaticamente bloqueios de IP do Yahoo no cloud e ativa o fallback Stooq. Então podes ter dificuldade ao rodar o código (coloque a versão 11 do python nas configurações avançadas). Siga esse passo a passo: (https://share.streamlit.io/--> Create app --> Deploy GitHub --> "Coloque seu repositório GitHub" (branch 'main', Main file path 'app.py') --> Deploy
 
  ---
 ## Base de Dados
