@@ -43,6 +43,8 @@ ANALISTA-MERCADO/
 ├── motor_ml.py             # ClassificadorDeMercado + RecomendadorIntegrado
 ├── motor_opcoes.py         # BuscadorDadosOpcoes + CalculadoraOpcoes + ModeloMerton
 ├── requirements.txt        # Dependências (sem pins rígidos)
+├── teste_bsm_app.py
+
 ```
 
 
