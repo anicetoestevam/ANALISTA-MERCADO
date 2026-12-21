@@ -11,6 +11,18 @@ O projeto foi desenvolvido para auxiliar investidores na tomada de decisão, com
 
 ---
 
+## Links de outros repositórios similares
+
+| Recurso | Link |
+| :--- | :--- |
+| **Renda Variável** | Renda Variável com Python ([GitHub](https://github.com/anicetoestevam/RENDA-VARIAVEL-PYTHON)) |
+| **Renda Fixa** | Renda Fixa com Python ([GitHub](https://github.com/anicetoestevam/RENDA-FIXA-COM-PYTHON)) |
+| **Finanças Quantitativas** | Fórmulas e aplicações ([GitHub](https://github.com/anicetoestevam/FINANCAS-QUANTITATIVAS))|
+
+
+---
+
+
 ## Abas
  1- Rankings & Garimpo
 
