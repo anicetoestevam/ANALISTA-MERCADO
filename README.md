@@ -1,6 +1,6 @@
 # Analisador Fundamentalista de Ações
 
->     Plataforma completa de análise fundamentalista, técnica e quantitativa para ações brasileiras (B3) e americanas (NYSE/NASDAQ).
+>  Plataforma completa de análise fundamentalista, técnica e quantitativa para ações brasileiras (B3) e americanas (NYSE/NASDAQ).
 
 ---
 
