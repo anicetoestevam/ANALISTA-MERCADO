@@ -19,8 +19,31 @@ O projeto foi desenvolvido para auxiliar investidores na tomada de decisão, com
 | **Renda Fixa** | Renda Fixa com Python ([GitHub](https://github.com/anicetoestevam/RENDA-FIXA-COM-PYTHON)) |
 | **Finanças Quantitativas** | Fórmulas e aplicações ([GitHub](https://github.com/anicetoestevam/FINANCAS-QUANTITATIVAS))|
 
-
 ---
+
+## Estrutura do Projeto
+```
+
+ANALISTA-MERCADO/
+├── bsm/                    # Biblioteca local de opções
+│   ├── __init__.py
+│   ├── types.py            # Value Objects (Contract, Market, OptionKind)
+│   ├── pricing.py          # Black-Scholes + d1/d2
+│   ├── greeks.py           # Delta, Gamma, Theta, Vega, Rho
+│   ├── implied.py          # Volatilidade implícita (Brent)
+│   ├── merton.py           # Jump-Diffusion + smile
+│   ├── bounds.py           # Limites de preço
+│   ├── normal.py           # CDF/PDF normal custom
+│   ├── roots.py            # Método de Brent
+│   └── _numeric.py         # Utilitários numéricos
+└── README.md
+├── app.py                  # Aplicação principal (11 abas)
+├── base_ativos.py          # Base embutida de +150 tickers BR/US
+├── data_sources.py         # Fontes de dados com fallback inteligente
+├── motor_ml.py             # ClassificadorDeMercado + RecomendadorIntegrado
+├── motor_opcoes.py         # BuscadorDadosOpcoes + CalculadoraOpcoes + ModeloMerton
+├── requirements.txt        # Dependências (sem pins rígidos)
+```
 
 
 ## Abas
@@ -129,29 +152,6 @@ O projeto foi desenvolvido para auxiliar investidores na tomada de decisão, com
 | Cache | @st.cache_data com TTL dinâmico |
 | Deploy | Streamlit Cloud (gratuito) |
 
-
----
-## Estrutura do Projeto
-
-ANALISTA-MERCADO/
-├── bsm/                    # Biblioteca local de opções
-│   ├── __init__.py
-│   ├── types.py            # Value Objects (Contract, Market, OptionKind)
-│   ├── pricing.py          # Black-Scholes + d1/d2
-│   ├── greeks.py           # Delta, Gamma, Theta, Vega, Rho
-│   ├── implied.py          # Volatilidade implícita (Brent)
-│   ├── merton.py           # Jump-Diffusion + smile
-│   ├── bounds.py           # Limites de preço
-│   ├── normal.py           # CDF/PDF normal custom
-│   ├── roots.py            # Método de Brent
-│   └── _numeric.py         # Utilitários numéricos
-└── README.md
-├── app.py                  # Aplicação principal (11 abas)
-├── base_ativos.py          # Base embutida de +150 tickers BR/US
-├── data_sources.py         # Fontes de dados com fallback inteligente
-├── motor_ml.py             # ClassificadorDeMercado + RecomendadorIntegrado
-├── motor_opcoes.py         # BuscadorDadosOpcoes + CalculadoraOpcoes + ModeloMerton
-├── requirements.txt        # Dependências (sem pins rígidos)
 
 ---
 ## Instalação e Deploy
