@@ -24,6 +24,7 @@ O projeto foi desenvolvido para auxiliar investidores na tomada de decisão, com
 
 
 ## Abas
+
  1- Rankings & Garimpo
 
     TOP 20 Melhores Tetos de Preço por setor (Bazin 6% BR / 5% US)
@@ -116,3 +117,117 @@ O projeto foi desenvolvido para auxiliar investidores na tomada de decisão, com
 
 ---
 ## Stack Tecnológica
+
+| Camada | Tecnologia |
+|---|---|
+| Frontend | Streamlit 1.68+ |
+| Dados ao vivo | Yahoo Finance (yfinance) + Stooq (fallback) |
+| APIs pagas | Polygon.io, ThetaData (opcionais via secrets.toml) |
+| Visualização | Plotly, Matplotlib, Seaborn |
+| ML | scikit-learn, joblib |
+| Opções | BSM local (Black-Scholes-Merton + Merton Jump-Diffusion) |
+| Cache | @st.cache_data com TTL dinâmico |
+| Deploy | Streamlit Cloud (gratuito) |
+
+
+---
+## Estrutura do Projeto
+
+ANALISTA-MERCADO/
+├── bsm/                    # Biblioteca local de opções
+│   ├── __init__.py
+│   ├── types.py            # Value Objects (Contract, Market, OptionKind)
+│   ├── pricing.py          # Black-Scholes + d1/d2
+│   ├── greeks.py           # Delta, Gamma, Theta, Vega, Rho
+│   ├── implied.py          # Volatilidade implícita (Brent)
+│   ├── merton.py           # Jump-Diffusion + smile
+│   ├── bounds.py           # Limites de preço
+│   ├── normal.py           # CDF/PDF normal custom
+│   ├── roots.py            # Método de Brent
+│   └── _numeric.py         # Utilitários numéricos
+└── README.md
+├── app.py                  # Aplicação principal (11 abas)
+├── base_ativos.py          # Base embutida de +150 tickers BR/US
+├── data_sources.py         # Fontes de dados com fallback inteligente
+├── motor_ml.py             # ClassificadorDeMercado + RecomendadorIntegrado
+├── motor_opcoes.py         # BuscadorDadosOpcoes + CalculadoraOpcoes + ModeloMerton
+├── requirements.txt        # Dependências (sem pins rígidos)
+
+---
+## Instalação e Deploy
+
+1- Local
+
+ # Clone o repositório
+  git clone https://github.com/anicetoestevam/ANALISTA-MERCADO.git
+  cd ANALISTA-MERCADO
+
+# Crie ambiente virtual
+ python -m venv venv
+ source venv/bin/activate  # Linux/Mac
+ venv\Scripts\activate     # Windows
+
+# Instale dependências
+ pip install -r requirements.txt
+
+# Execute
+ streamlit run app.py
+
+
+2- Streamlit Cloud (gratuito)
+
+> O app detecta automaticamente bloqueios de IP do Yahoo no cloud e ativa o fallback Stooq.
+
+ ---
+## Base de Dados
+
+- O projeto inclui +150 tickers pré-configurados com preço, teto Bazin, DPA projetivo, DY, frequência e categoria:
+- Brasil (B3): TAEE11, BBSE3, ITSA4, VALE3, BBDC4, SANB11, VIVT3, B3SA3, KLBN11, SAPR11, entre outros.
+- EUA: O (Realty Income), JPM, AAPL, MSFT, JNJ, KO, PG, XOM, CVX, NEE, T, VZ, EPD, MAIN, ARCC, entre outros.
+- Organizados por setores: Bancos, Energia, Seguros, Saneamento, Telecom, REITs, Utilities, High Yield, MLPs, BDCs.
+
+ ---
+## Metodologias Implementadas
+
+| Método | Aplicação |
+|---|---|
+| Teto Bazin | DPA médio 6y / 6% (BR) ou 5% (US) |
+| Valor Graham | √(22.5 × LPA × VPA) |
+| Chowder Score | DY projetivo + CAGR 5y (US) |
+| Gordon Growth | DPA / (10% - g) |
+| Black-Scholes | Precificação de opções europeias |
+| Merton Jump-Diffusion | Smile de volatilidade com saltos |
+| RSI(14) | Sobrecompra/sobrevenda |
+| ATR(14) | Volatilidade e stops |
+| VWAP | Preço médio ponderado por volume |
+| TimeSeriesSplit | Validação temporal de ML |
+
+ ---
+## Exemplo de Uso
+
+
+ No Raio-X Individual, digite na sidebar:
+ Ticker: TAEE11
+
+ O app retornará:
+ - Preço: R$ 39,90 | Teto Bazin: R$ 53,69
+ - DY Projetivo: 8,06% | DPA: R$ 3,22
+ - Veredito: MUITO ATRATIVO (6/6 pontos)
+ - Níveis de compra: N1 R$ 38,70 | N2 R$ 41,90 | N3 R$ 53,69
+ - Covered Call sugerida: Strike R$ 41,90, prêmio R$ 1,20 (3,01%)
+
+
+---
+## Orientação
+
+Este projeto é estritamente educacional e não constitui recomendação de investimento.
+
+    Os dados do Yahoo Finance podem ter atraso de 15-20 minutos
+    Preços da base de dados são referenciais e devem ser atualizados
+    Modelos de ML têm acurácia típica de 55-65% em finanças (mercado eficiente)
+    Opções são instrumentos de alto risco — use apenas com conhecimento adequado
+    Consulte um assessor de investimentos certificado (CNPI/CFA) antes de operar
+
+## 📜 Licença e Atribuição
+
+Material desenvolvido a partir de bibliografias, sendo destinado exclusivamente para fins educacionais e de capacitação profissional.
